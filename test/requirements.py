@@ -847,6 +847,22 @@ class DefaultRequirements(SuiteRequirements):
         )
 
     @property
+    def mod_operator_wo_bound_parameters(self):
+        """target driver can run a statement that uses the modulus operator
+        and has no bound parameters at all.
+
+        pg8000 dialect renders modulus as "%%", which pg8000 converts back to
+        "%" only when parameters are passed; with no parameters the statement
+        is sent as is, and PostgreSQL rejects "%%".  temporary, pending a
+        fix to the pg8000 dialect's percent sign handling.
+
+        """
+        return fails_on(
+            "postgresql+pg8000",
+            "pg8000 does not unescape %% when no parameters are passed",
+        )
+
+    @property
     def intersect(self):
         """Target database must support INTERSECT or equivalent."""
 
