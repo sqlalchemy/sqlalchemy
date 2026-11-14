@@ -1,0 +1,27 @@
+.. change::
+    :tags: bug, orm
+    :tickets: 13793
+    :versions: 2.1.10
+
+    Fixed several issues where an ORM-enabled :func:`_dml.update` or
+    :func:`_dml.delete` using ``synchronize_session="evaluate"``, or for SET
+    values also ``"fetch"``, would leave objects in the :class:`_orm.Session`
+    with values that disagreed with the database:
+
+    * SET expressions that read other columns being SET now see the values
+      from before the UPDATE, as is the case in SQL.
+
+    * A SET expression that reads an expired attribute now expires the target
+      attribute, rather than storing an internal placeholder object as its
+      value.
+
+    * An object whose attributes needed by the WHERE criteria are expired is
+      now expired as a whole by UPDATE, as was already the case for DELETE,
+      rather than receiving the new values whether or not its row matched.
+
+    * The Python evaluation of WHERE and SET expressions now follows SQL's
+      handling of NULL for ``AND``, ``IN`` and ``NOT IN``, including NULL
+      values in the list, empty ``IN`` lists and tuples containing NULL.
+
+    * Integer modulus in Python evaluation now takes the sign of the dividend,
+      as in SQL.
