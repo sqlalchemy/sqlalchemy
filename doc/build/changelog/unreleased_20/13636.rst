@@ -1,0 +1,17 @@
+.. change::
+    :tags: bug, postgresql
+    :tickets: 13636
+    :versions: 2.1.10
+
+    Fixed issue where the asyncpg dialect raised a plain :class:`.DBAPIError`
+    for most PostgreSQL errors, instead of the :pep:`249` subclass that matches
+    the SQLSTATE class of the error.  Each SQLSTATE class is now mapped to the
+    same exception class used by psycopg; for example, a data exception (class
+    22) raises :class:`.DataError` and a deadlock or serialization failure
+    (class 40) raises :class:`.OperationalError`, and errors that aren't
+    otherwise mapped raise :class:`.DatabaseError`.  As all of these remain
+    subclasses of :class:`.DBAPIError`, code that catches :class:`.DBAPIError`
+    is unaffected; however, asyncpg applications that catch
+    :class:`.OperationalError` or :class:`.DatabaseError` may now receive
+    errors such as deadlocks, serialization failures and statement timeouts
+    within those handlers.  Pull request courtesy Max Azatian.
