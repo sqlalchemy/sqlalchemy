@@ -33,6 +33,8 @@ from sqlalchemy import Table
 from sqlalchemy import testing
 from sqlalchemy import util
 from sqlalchemy.ext.associationproxy import association_proxy
+from sqlalchemy.ext.orderinglist import ordering_list
+from sqlalchemy.ext.orderinglist import OrderingList
 from sqlalchemy.orm import attribute_keyed_dict
 from sqlalchemy.orm import column_keyed_dict
 from sqlalchemy.orm import column_property
@@ -1148,7 +1150,13 @@ class RelationshipDefaultFactoryTest(fixtures.TestBase):
 
     @testing.variation(
         "collection_type",
-        ["keyed_dict_list", "keyed_dict_separate_class", "list_subclass_set"],
+        [
+            "keyed_dict_list",
+            "keyed_dict_separate_class",
+            "list_subclass_set",
+            "ordering_list_set",
+            "ordering_list_separate_function",
+        ],
     )
     def test_no_funny_business_custom_collection(
         self,
@@ -1170,6 +1178,11 @@ class RelationshipDefaultFactoryTest(fixtures.TestBase):
             )
         elif collection_type.list_subclass_set:
             expected = r"<class '.*MyList'> or <class 'list'>"
+        elif (
+            collection_type.ordering_list_set
+            or collection_type.ordering_list_separate_function
+        ):
+            expected = r"<function ordering_list.* or <class 'list'>"
         else:
             collection_type.fail()
 
@@ -1201,6 +1214,21 @@ class RelationshipDefaultFactoryTest(fixtures.TestBase):
                     bs: Mapped[List["B"]] = relationship(  # noqa: F821
                         collection_class=MyList, default_factory=set
                     )
+                elif collection_type.ordering_list_set:
+                    bs: Mapped[List["B"]] = relationship(  # noqa: F821
+                        collection_class=ordering_list("position"),
+                        default_factory=set,
+                    )
+                elif collection_type.ordering_list_separate_function:
+                    # each ordering_list() call produces a new function,
+                    # so the default_factory is not the exact
+                    # collection class
+                    bs: Mapped[List["B"]] = relationship(  # noqa: F821
+                        collection_class=ordering_list("position"),
+                        default_factory=ordering_list("position"),
+                    )
+                else:
+                    collection_type.fail()
 
     @testing.variation("collection_type", ["write_only", "dynamic"])
     def test_no_funny_business_write_only(
@@ -4095,6 +4123,85 @@ class UseDescriptorDefaultsTest(fixtures.TestBase, testing.AssertsCompiledSQL):
             is_true(isinstance(m1.things, collection_class))
             is_true(isinstance(m2.things, collection_class))
             eq_([m1.things, m2.things], [plain_type(), expected])
+
+    @testing.variation("factory_type", ["ordering_list", "function"])
+    @testing.variation("default_factory_type", ["plain", "exact"])
+    def test_default_factory_function_collection(
+        self, dc_decl_base, factory_type, default_factory_type
+    ):
+        """test #13818"""
+
+        class MyList(list):
+            pass
+
+        class Thing(dc_decl_base):
+            __tablename__ = "thing"
+
+            id: Mapped[int] = mapped_column(primary_key=True, init=False)
+            my_id: Mapped[int] = mapped_column(
+                ForeignKey("myclass.id"), init=False
+            )
+            position: Mapped[Optional[int]] = mapped_column(init=False)
+            name: Mapped[str]
+
+        if factory_type.ordering_list:
+            collection_class = ordering_list("position")
+            expected_cls = OrderingList
+        elif factory_type.function:
+
+            def collection_class():
+                return MyList()
+
+            expected_cls = MyList
+        else:
+            factory_type.fail()
+
+        if default_factory_type.plain:
+            default_factory = list
+        elif default_factory_type.exact:
+            default_factory = collection_class
+        else:
+            default_factory_type.fail()
+
+        class MyClass(dc_decl_base):
+            __tablename__ = "myclass"
+
+            id: Mapped[int] = mapped_column(primary_key=True, init=False)
+
+            things: Mapped[List[Thing]] = relationship(
+                collection_class=collection_class,
+                default_factory=default_factory,
+                order_by=Thing.position,
+            )
+
+        dc_decl_base.metadata.create_all(testing.db)
+
+        t1, t2 = Thing(name="t1"), Thing(name="t2")
+
+        m1 = MyClass()
+        m2 = MyClass(things=[t1, t2])
+
+        is_true(isinstance(m1.things, expected_cls))
+        is_true(isinstance(m2.things, expected_cls))
+        eq_([m1.things, m2.things], [[], [t1, t2]])
+
+        with Session(testing.db) as sess:
+            sess.add_all([m1, m2])
+            sess.commit()
+
+            m2.things.append(Thing(name="t3"))
+            sess.commit()
+
+            eq_(
+                sess.execute(
+                    select(Thing.name, Thing.position).order_by(Thing.id)
+                ).all(),
+                (
+                    [("t1", 0), ("t2", 1), ("t3", 2)]
+                    if factory_type.ordering_list
+                    else [("t1", None), ("t2", None), ("t3", None)]
+                ),
+            )
 
 
 class SynonymDescriptorDefaultTest(AssertsCompiledSQL, fixtures.TestBase):

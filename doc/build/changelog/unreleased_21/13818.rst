@@ -1,0 +1,13 @@
+.. change::
+    :tags: bug, orm, regression
+    :tickets: 13818
+
+    Fixed regression caused by :ticket:`12168` where a collection-based
+    :func:`_orm.relationship` using the
+    :ref:`orm_declarative_native_dataclasses` feature with a
+    :paramref:`_orm.relationship.collection_class` that is a function rather
+    than a class, such as the one returned by :func:`.ordering_list`, would
+    raise an error if :paramref:`_orm.relationship.default_factory` were set
+    to the plain ``list``, ``set`` or ``dict`` type that the collection is
+    based on.  The fix for :ticket:`13718` which accepts the plain collection
+    type now applies to function-based collection factories as well.

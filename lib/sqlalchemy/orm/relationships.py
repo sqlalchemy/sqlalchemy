@@ -1926,16 +1926,27 @@ class RelationshipProperty(
                 list if is_write_only or is_dynamic else self.collection_class
             )
 
+            if default_factory is exact_default_factory:
+                return
+
             # the plain list / set / dict that a custom collection class
             # acts as is also accepted, such as ``dict`` for
-            # attribute_keyed_dict()
-            plain_collection_type = util.duck_type_collection(
-                exact_default_factory
-            )
+            # attribute_keyed_dict().  collection_class may also be a
+            # no-argument function such as the one ordering_list() returns;
+            # as is the case for collection instrumentation, the type of
+            # collection is determined from an instance it produces
+            if exact_default_factory is None or isinstance(
+                exact_default_factory, type
+            ):
+                specimen: Any = exact_default_factory
+            else:
+                specimen = exact_default_factory()
+
+            plain_collection_type = util.duck_type_collection(specimen)
             if plain_collection_type is exact_default_factory:
                 plain_collection_type = None
 
-            if default_factory is not exact_default_factory and (
+            if (
                 plain_collection_type is None
                 or default_factory is not plain_collection_type
             ):
