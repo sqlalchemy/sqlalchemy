@@ -1594,20 +1594,28 @@ class _ORMSelectCompileState(_ORMCompileState, SelectState):
             elif "_no_filter_by" not in element._annotations:
                 entities.update(element._from_objects)
 
-        return entities
+        # SQL expressions such as func.lower(User.name), Table columns and
+        # select_from(user_table) contribute the raw Table rather than the
+        # mapper.  A Table belonging to a non-aliased mapper that's already
+        # present is the same FROM clause entity, so it's dropped; an
+        # aliased entity is a separate FROM and keeps the Table separate.
+        mapped_tables = {
+            table
+            for entity in entities
+            if getattr(entity, "is_mapper", False)
+            for table in entity.tables
+        }
+        return entities.difference(mapped_tables)
 
     @classmethod
     def all_selected_columns(cls, statement):
         for element in statement._raw_columns:
             if (
                 element.is_selectable
-                and "entity_namespace" in element._annotations
+                and "parententity" in element._annotations
             ):
-                ens = element._annotations["entity_namespace"]
-                if not ens.is_mapper and not ens.is_aliased_class:
-                    yield from _select_iterables([element])
-                else:
-                    yield from _select_iterables(ens._all_column_expressions)
+                ens = element._annotations["parententity"]
+                yield from _select_iterables(ens._all_column_expressions)
             else:
                 yield from _select_iterables([element])
 

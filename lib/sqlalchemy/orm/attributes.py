@@ -17,12 +17,10 @@ defines a large part of the ORM's interactivity.
 
 from __future__ import annotations
 
-import dataclasses
 import operator
 from typing import Any
 from typing import Callable
 from typing import cast
-from typing import ClassVar
 from typing import Dict
 from typing import Iterable
 from typing import List
@@ -90,8 +88,6 @@ from ..sql import coercions
 from ..sql import roles
 from ..sql import visitors
 from ..sql.cache_key import HasCacheKey
-from ..sql.visitors import _TraverseInternalsType
-from ..sql.visitors import InternalTraversal
 from ..util.typing import Self
 
 if TYPE_CHECKING:
@@ -334,16 +330,17 @@ class QueryableAttribute(
         # ideally Proxy() would have a separate set of methods to deal
         # with this case.
         entity_namespace = self._entity_namespace
-        assert isinstance(entity_namespace, HasCacheKey)
 
         if self.key is _UNKNOWN_ATTR_KEY:
-            annotations = {"entity_namespace": entity_namespace}
+            annotations = {}
         else:
             annotations = {
                 "proxy_key": self.key,
                 "proxy_owner": self._parententity,
-                "entity_namespace": entity_namespace,
             }
+        if entity_namespace is not None:
+            assert isinstance(entity_namespace, HasCacheKey)
+            annotations["entity_namespace"] = entity_namespace
 
         ce = self.comparator.__clause_element__()
         try:
@@ -575,23 +572,6 @@ class InstrumentedAttribute(QueryableAttribute[_T_co]):
             return self.impl.get(state, dict_)  # type: ignore[no-any-return]
 
 
-@dataclasses.dataclass(frozen=True)
-class _AdHocHasEntityNamespace(HasCacheKey):
-    _traverse_internals: ClassVar[_TraverseInternalsType] = [
-        ("_entity_namespace", InternalTraversal.dp_has_cache_key),
-    ]
-
-    # py37 compat, no slots=True on dataclass
-    __slots__ = ("_entity_namespace",)
-    _entity_namespace: _InternalEntityType[Any]
-    is_mapper: ClassVar[bool] = False
-    is_aliased_class: ClassVar[bool] = False
-
-    @property
-    def entity_namespace(self):
-        return self._entity_namespace.entity_namespace
-
-
 def _create_proxied_attribute(
     descriptor: Any,
 ) -> Callable[..., QueryableAttribute[Any]]:
@@ -669,9 +649,9 @@ def _create_proxied_attribute(
             if hasattr(self._comparator, "_parententity"):
                 return self._comparator._parententity
             else:
-                # used by hybrid attributes which try to remain
-                # agnostic of any ORM concepts like mappers
-                return _AdHocHasEntityNamespace(self._parententity)
+                # used by hybrid attributes; the parent entity is None
+                # for a hybrid on an unmapped class
+                return self._parententity
 
         @property
         def property(self):

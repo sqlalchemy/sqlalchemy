@@ -44,6 +44,7 @@ from sqlalchemy.testing import fixtures
 from sqlalchemy.testing import is_
 from sqlalchemy.testing import is_false
 from sqlalchemy.testing import is_not
+from sqlalchemy.testing import not_in
 from sqlalchemy.testing.assertsql import CompiledSQL
 from sqlalchemy.testing.assertsql import Conditional
 from sqlalchemy.testing.fixtures import fixture_session
@@ -452,6 +453,72 @@ class PropertyExpressionTest(fixtures.TestBase, AssertsCompiledSQL):
 
         return A
 
+    @testing.variation("use_aliased", [True, False])
+    def test_entity_namespace_annotation(self, use_aliased):
+        """the expression is annotated with the mapper or aliased entity
+        itself, the same object that plain attributes of that entity
+        refer to.  see #13817
+
+        """
+        A = self._fixture()
+        if use_aliased:
+            A = aliased(A)
+
+        is_(A.value.expression._annotations["entity_namespace"], inspect(A))
+        is_(
+            A.value.expression._annotations["entity_namespace"],
+            A._value.expression._annotations["entity_namespace"],
+        )
+
+    @testing.variation("use_aliased", [True, False])
+    def test_filter_by_joined_inh(self, use_aliased):
+        """test #13817"""
+
+        Base = declarative_base()
+
+        class A(Base):
+            __tablename__ = "a"
+            id = Column(Integer, primary_key=True)
+            type = Column(String)
+            x = Column(Integer)
+            y = Column(Integer)
+            __mapper_args__ = {
+                "polymorphic_on": type,
+                "polymorphic_identity": "a",
+            }
+
+            @hybrid.hybrid_property
+            def x_plus_y(self):
+                return self.x + self.y
+
+        class B(A):
+            __tablename__ = "b"
+            id = Column(ForeignKey("a.id"), primary_key=True)
+            q = Column(Integer)
+            __mapper_args__ = {"polymorphic_identity": "b"}
+
+        if use_aliased:
+            b1 = aliased(B, flat=True)
+            self.assert_compile(
+                select(b1.q, b1.x_plus_y).filter_by(id=5),
+                "SELECT b_1.q, a_1.x + a_1.y AS x_plus_y "
+                "FROM a AS a_1 JOIN b AS b_1 ON a_1.id = b_1.id "
+                "WHERE b_1.id = :id_1",
+            )
+        else:
+            self.assert_compile(
+                select(B.q, B.x_plus_y).filter_by(id=5),
+                "SELECT b.q, a.x + a.y AS x_plus_y "
+                "FROM a JOIN b ON a.id = b.id WHERE b.id = :id_1",
+            )
+
+        with expect_raises_message(
+            exc.AmbiguousColumnError,
+            'Attribute name "id" is ambiguous; it exists in multiple FROM '
+            "clause entities",
+        ):
+            select(B.q, aliased(B).x_plus_y).filter_by(id=5)
+
     def test_access_from_unmapped(self):
         """test #9519"""
 
@@ -468,6 +535,10 @@ class PropertyExpressionTest(fixtures.TestBase, AssertsCompiledSQL):
 
         raw_attr = DnsRecord.ip_value
         is_(raw_attr._parententity, None)
+
+        # no entity to name; the expression is treated as a plain SQL
+        # expression by filter_by() etc.  see #13817
+        not_in("entity_namespace", raw_attr.expression._annotations)
 
         self.assert_compile(
             raw_attr, "substring(name, :substring_1, :substring_2)"
@@ -966,8 +1037,11 @@ class PropertyMirrorTest(fixtures.TestBase, AssertsCompiledSQL):
             "FROM a AS a_1 JOIN b ON a_1.id = b.aid",
         )
 
-    def test_c_collection_func_element(self, _function_fixture):
+    @testing.variation("use_aliased", [True, False])
+    def test_c_collection_func_element(self, _function_fixture, use_aliased):
         A = _function_fixture
+        if use_aliased:
+            A = aliased(A)
 
         stmt = select(A.id, A.foo_value)
         eq_(stmt.subquery().c.keys(), ["id", "foo_value"])
