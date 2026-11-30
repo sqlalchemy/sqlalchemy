@@ -609,7 +609,9 @@ class MSExecutionContext_pyodbc(MSExecutionContext):
                     row = rows[0]
                     break
 
-            self._lastrowid = int(row[0])
+            # scope_identity() is NULL if no identity was generated in this
+            # scope, e.g. IGNORE_DUP_KEY, INSTEAD OF trigger
+            self._lastrowid = int(row[0]) if row[0] is not None else None
 
             self.cursor_fetch_strategy = _cursor._NO_CURSOR_DML
         else:

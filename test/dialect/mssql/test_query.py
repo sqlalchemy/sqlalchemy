@@ -332,6 +332,90 @@ class QueryTest(testing.AssertsExecutionResults, fixtures.TestBase):
             )
         )
 
+    @testing.fixture
+    def ignore_dup_key_table(self, metadata, connection):
+        t1 = Table(
+            "t1",
+            metadata,
+            Column("id", Integer, Identity(), primary_key=True),
+            Column("data", Integer),
+            implicit_returning=False,
+        )
+        event.listen(
+            t1,
+            "after_create",
+            DDL(
+                "create unique index ix_t1_data on t1 (data) "
+                "with (ignore_dup_key = on)"
+            ),
+        )
+        metadata.create_all(connection)
+        connection.execute(t1.insert().values([{"data": 1}, {"data": 2}]))
+        return t1
+
+    def test_null_identity_multi_values(
+        self, ignore_dup_key_table, connection
+    ):
+        """test #13824"""
+
+        t1 = ignore_dup_key_table
+
+        r = connection.execute(t1.insert().values([{"data": 1}, {"data": 2}]))
+        eq_(r.inserted_primary_key, (None,))
+        eq_(
+            connection.scalars(select(t1.c.data).order_by(t1.c.data)).all(),
+            [1, 2],
+        )
+
+    @testing.skip_if(
+        "mssql+pymssql",
+        "scope_identity() is a separate statement, returns the previous value",
+    )
+    def test_null_identity_single_row(self, ignore_dup_key_table, connection):
+        """test #13824"""
+
+        t1 = ignore_dup_key_table
+
+        r = connection.execute(t1.insert().values(data=1))
+        eq_(r.inserted_primary_key, (None,))
+        eq_(
+            connection.scalars(select(t1.c.data).order_by(t1.c.data)).all(),
+            [1, 2],
+        )
+
+    @testing.combinations(
+        ("values", {"data": "hello"}, "hello"),
+        ("default_values", {}, None),
+        id_="iaa",
+        argnames="values, expected",
+    )
+    def test_null_identity_instead_of_trigger(
+        self, metadata, connection, values, expected
+    ):
+        """test #13824"""
+
+        t1 = Table(
+            "t1",
+            metadata,
+            Column("id", Integer, Identity(), primary_key=True),
+            Column("data", String(50)),
+            implicit_returning=False,
+        )
+        event.listen(
+            t1,
+            "after_create",
+            DDL(
+                "create trigger t1_instead_of on t1 instead of insert as "
+                "begin set nocount on; "
+                "insert into t1 (data) select data from inserted; end"
+            ),
+        )
+        metadata.create_all(connection)
+
+        r = connection.execute(t1.insert(), values)
+        eq_(r.inserted_primary_key, (None,))
+        eq_(connection.scalars(select(t1.c.data)).all(), [expected])
+
     @testing.provide_metadata
     def test_insertid_schema(self, connection):
         meta = self.metadata

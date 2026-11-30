@@ -1,0 +1,13 @@
+.. change::
+    :tags: bug, mssql
+    :tickets: 13824
+    :versions: 2.1.10
+
+    Fixed issue where an INSERT on SQL Server that relies upon
+    ``scope_identity()`` or ``@@identity`` to retrieve a newly generated
+    primary key would raise ``TypeError`` if the database returned NULL for
+    this value, such as when all rows are discarded by an index that uses
+    ``IGNORE_DUP_KEY``, or when the table has an ``INSTEAD OF`` trigger.  The
+    value is now returned as ``None``.
+
+    Credit to George Margaritis for identifying the issue and fix.
