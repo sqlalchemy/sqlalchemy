@@ -1938,7 +1938,11 @@ class MSExecutionContext(default.DefaultExecutionContext):
                 else:
                     self.cursor.nextset()
 
-            self._lastrowid = int(row[0]) if row else None
+            # scope_identity() is NULL if no identity was generated in this
+            # scope, e.g. IGNORE_DUP_KEY, INSTEAD OF trigger
+            self._lastrowid = (
+                int(row[0]) if row and row[0] is not None else None
+            )
 
             self.cursor_fetch_strategy = _cursor._NO_CURSOR_DML
 
@@ -1956,7 +1960,7 @@ class MSExecutionContext(default.DefaultExecutionContext):
                 )
             # fetchall() ensures the cursor is consumed without closing it
             row = self.cursor.fetchall()[0]
-            self._lastrowid = int(row[0])
+            self._lastrowid = int(row[0]) if row[0] is not None else None
 
             self.cursor_fetch_strategy = _cursor._NO_CURSOR_DML
         elif (
