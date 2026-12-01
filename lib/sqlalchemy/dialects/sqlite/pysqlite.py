@@ -276,6 +276,44 @@ connection reuse implemented by :class:`.QueuePool`.  However, it still
 may be beneficial to use this class if the application is experiencing
 issues with files being locked.
 
+.. _pysqlite_freethreaded:
+
+Free-Threaded Python and "database is locked" Errors
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+On free-threaded builds of Python, the ``sqlite3`` driver may stall and then
+raise ``database is locked`` when a connection is used by different threads
+over time, as occurs when using :class:`.QueuePool`, even though only one
+thread makes use of the connection at once.  When a statement is evicted from
+the driver's per-connection statement cache, its finalization may be deferred
+to the thread which created it; if that thread holds SQLite's write lock on
+another connection, while the thread that evicted the statement is waiting for
+that same lock, neither thread can proceed until the SQLite busy timeout
+expires.
+
+This is an issue in the ``sqlite3`` driver itself, tracked at
+https://github.com/python/cpython/issues/162919.  It has been observed to
+depend on the Python build in use and not on whether the GIL is enabled at
+runtime, so ``PYTHON_GIL=1`` should not be relied upon as a workaround.
+
+The issue may be avoided by disabling the statement cache of the ``sqlite3``
+driver, which allows connection pooling to be retained::
+
+    engine = create_engine(
+        "sqlite:///myfile.db", connect_args={"cached_statements": 0}
+    )
+
+Alternatively, :class:`.NullPool` may be used, so that connections are not
+reused among threads::
+
+    from sqlalchemy import NullPool
+
+    engine = create_engine("sqlite:///myfile.db", poolclass=NullPool)
+
+.. seealso::
+
+    :ticket:`13825`
+
 Using a Memory Database in Multiple Threads or Coroutines
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
