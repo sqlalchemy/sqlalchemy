@@ -174,7 +174,9 @@ class MySQLDialect_pymysql(MySQLDialect_mysqldb):
         elif isinstance(e, self.loaded_dbapi.Error):
             str_e = str(e).lower()
             return (
-                "already closed" in str_e or "connection was killed" in str_e
+                "already closed" in str_e
+                or "connection was killed" in str_e
+                or "packet sequence number wrong" in str_e
             )
         else:
             return False
