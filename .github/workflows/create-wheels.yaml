@@ -1,23 +1,18 @@
 name: Create wheel
 
-# started by the release scripts (exec_release.sh) once the GitHub release
-# exists and the locally built sdist has been attached to it:
+# run when a GitHub release is published.  the release scripts
+# (exec_release.sh) create the release as a draft, which does not start
+# workflows, attach the locally built sdist to it, then publish it.  the
+# release notes include the sdist's sha256, as a line of the form:
 #
-#   gh workflow run create-wheels.yaml --ref rel_X_Y_Z \
-#       -f tag=rel_X_Y_Z -f sha256=<sha256 of the local sdist>
+#   sdist sha256: <sha256 of the local sdist>
 #
 # the sdist is published first, then the wheels are built.  every file is
 # uploaded to PyPI via trusted publishing with an attestation, so that the
 # release has complete provenance.
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "release tag, e.g. rel_2_0_57"
-        required: true
-      sha256:
-        description: "sha256 of the sdist attached to the GitHub release"
-        required: true
+  release:
+    types: [published]
 
 permissions:
   id-token: write
@@ -31,8 +26,7 @@ jobs:
       - name: Download sdist from the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          SHA256: ${{ inputs.sha256 }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^rel_[0-9]+_[0-9]+_[0-9]+([a-z]+[0-9]+)?$ ]]; then
@@ -44,8 +38,15 @@ jobs:
           mkdir dist
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
               --pattern "$sdist" --dir dist
-          # make sure this is exactly the file that was reviewed locally
-          echo "${SHA256}  dist/${sdist}" | sha256sum --check -
+          # make sure this is exactly the file that was built locally, using
+          # the notes as they were when the release was published; editing
+          # them later doesn't affect this run or a re-run of it
+          sha256=$(jq -r .release.body "$GITHUB_EVENT_PATH" | tr -d '\r' | sed -nE 's/^sdist sha256: ([0-9a-f]{64})$/\1/p')
+          if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "expected exactly one sdist sha256 in the release notes"
+            exit 1
+          fi
+          echo "${sha256}  dist/${sdist}" | sha256sum --check -
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -113,7 +114,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
 
       - name: Remove tag_build from setup.cfg
@@ -179,7 +180,7 @@ jobs:
         uses: sqlalchemyorg/upload-release-assets@sa
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-          release-tag: ${{ inputs.tag }}
+          release-tag: ${{ github.event.release.tag_name }}
           files: './wheelhouse/*.whl'
 
       # a wheel is never uploaded without an attestation, since a file can't
