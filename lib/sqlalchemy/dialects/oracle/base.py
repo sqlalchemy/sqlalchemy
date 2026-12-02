@@ -1836,7 +1836,7 @@ class OracleCompiler(compiler.SQLCompiler):
 
     def _render_json_extract_from_binary(self, binary, operator, **kw):
         literal_kw = kw.copy()
-        literal_kw["literal_binds"] = True
+        literal_kw["literal_execute"] = True
 
         left = self.process(binary.left, **kw)
         right = self.process(binary.right, **literal_kw)
