@@ -1,16 +1,23 @@
+from sqlalchemy import bindparam
 from sqlalchemy import CheckConstraint
 from sqlalchemy import Column
 from sqlalchemy import column
+from sqlalchemy import exc
 from sqlalchemy import ForeignKey
 from sqlalchemy import Index
 from sqlalchemy import inspect
 from sqlalchemy import Integer
+from sqlalchemy import literal
 from sqlalchemy import MetaData
 from sqlalchemy import schema
 from sqlalchemy import select
 from sqlalchemy import sql
+from sqlalchemy import String
 from sqlalchemy import Table
+from sqlalchemy import table
 from sqlalchemy import testing
+from sqlalchemy.dialects import mssql
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import default
 from sqlalchemy.sql import compiler
 from sqlalchemy.sql import LABEL_STYLE_TABLENAME_PLUS_COL
@@ -18,6 +25,7 @@ from sqlalchemy.sql.elements import _anonymous_label
 from sqlalchemy.sql.elements import quoted_name
 from sqlalchemy.testing import AssertsCompiledSQL
 from sqlalchemy.testing import eq_
+from sqlalchemy.testing import expect_raises_message
 from sqlalchemy.testing import fixtures
 from sqlalchemy.testing import is_
 from sqlalchemy.testing.util import picklers
@@ -857,6 +865,201 @@ class QuoteTest(fixtures.TestBase, AssertsCompiledSQL):
             select(t2.c.x).set_label_style(LABEL_STYLE_TABLENAME_PLUS_COL),
             'SELECT "t2".x AS "t2_x" FROM "t2"',
         )
+
+
+_reserved_tokens = testing.combinations(
+    ("a__[SCHEMA_x]b",),
+    ("a__[POSTCOMPILE_param_1]b",),
+    ("a__[EXECMANY_VALUES]b",),
+    ("a__[EXECMANY_INDEX]b",),
+    ("a__[IMV_VALUES_COUNTER]b",),
+    ("a__[BINDMARKER_~~x~~]b",),
+    ("a__[SOMEFUTURETOKEN_x]b",),
+    ("__[SCHEMA_",),
+    argnames="name",
+)
+
+_not_reserved_tokens = testing.combinations(
+    ("a__[b",),
+    ("a__[A-Z]%",),
+    ("a__[ABC]%",),
+    ("a__[schema_x]",),
+    ("x__EXECMANY_TOKEN__y",),
+    ("x_IMV_VALUES_COUNTER",),
+    argnames="name",
+)
+
+
+class ReservedTokenTest(fixtures.TestBase, AssertsCompiledSQL):
+    """test #13830; identifiers and literal values may not contain the
+    form used by compiler placeholder tokens"""
+
+    __dialect__ = "default"
+
+    @testing.fixture(
+        params=[
+            "label",
+            "column",
+            "table",
+            "schema",
+            "alias",
+            "cte",
+            "create_table",
+            "create_index",
+        ]
+    )
+    def stmt_w_name(self, request):
+        def go(name):
+            m = MetaData()
+            t = Table("t", m, Column("x", Integer))
+            if request.param == "label":
+                return select(t.c.x.label(name))
+            elif request.param == "column":
+                return select(Table("t2", m, Column(name, Integer)))
+            elif request.param == "table":
+                return select(Table(name, m, Column("x", Integer)))
+            elif request.param == "schema":
+                # quote=True so that SQL Server doesn't parse the brackets
+                # as multipart "database.owner" syntax
+                return select(
+                    Table(
+                        "t2",
+                        m,
+                        Column("x", Integer),
+                        schema=quoted_name(name, quote=True),
+                    )
+                )
+            elif request.param == "alias":
+                return select(t.alias(name))
+            elif request.param == "cte":
+                return select(select(t).cte(name))
+            elif request.param == "create_table":
+                return schema.CreateTable(Table(name, m, Column("x", Integer)))
+            elif request.param == "create_index":
+                return schema.CreateIndex(Index(name, t.c.x))
+            else:
+                assert False
+
+        return go
+
+    @_reserved_tokens
+    @testing.combinations("default", "mssql", argnames="dialect_name")
+    def test_identifier_rejected(self, stmt_w_name, name, dialect_name):
+        stmt = stmt_w_name(name)
+        with expect_raises_message(
+            exc.CompileError,
+            "Identifier .* contains .*, which is reserved for "
+            "SQLAlchemy placeholder tokens",
+        ):
+            stmt.compile(dialect=self._dialect(dialect_name))
+
+    @_not_reserved_tokens
+    @testing.combinations("default", "mssql", argnames="dialect_name")
+    def test_identifier_not_rejected(self, stmt_w_name, name, dialect_name):
+        dialect = self._dialect(dialect_name)
+        compiled = str(stmt_w_name(name).compile(dialect=dialect))
+        assert dialect.identifier_preparer.quote(name) in compiled
+
+    @_reserved_tokens
+    def test_quoted_name_rejected(self, name):
+        preparer = default.DefaultDialect().identifier_preparer
+        with expect_raises_message(exc.CompileError, "reserved"):
+            preparer.quote(quoted_name(name, quote=True))
+
+    def test_quote_false_not_checked(self):
+        """quote=False is the documented way to render a name as given;
+        the compiler's own schema translate tokens are rendered this way.
+        """
+        preparer = default.DefaultDialect().identifier_preparer
+        eq_(
+            preparer.quote(quoted_name("__[SCHEMA_x]", quote=False)),
+            "__[SCHEMA_x]",
+        )
+
+    @_reserved_tokens
+    @testing.variation("render", ["literal_binds", "literal_execute"])
+    def test_literal_rejected(self, name, render):
+        t = table("t", column("x", String))
+        if render.literal_binds:
+            stmt = select(t).where(t.c.x == literal(name))
+            compile_kwargs = {"literal_binds": True}
+        elif render.literal_execute:
+            stmt = select(t).where(
+                t.c.x == bindparam("p", name, literal_execute=True)
+            )
+            compile_kwargs = {"render_postcompile": True}
+        else:
+            render.fail()
+
+        with expect_raises_message(
+            exc.CompileError,
+            "Literal value .* contains .*, which is reserved for "
+            "SQLAlchemy placeholder tokens",
+        ):
+            stmt.compile(compile_kwargs=compile_kwargs)
+
+    @_reserved_tokens
+    def test_literal_in_rejected(self, name):
+        t = table("t", column("x", String))
+        stmt = select(t).where(t.c.x.in_([name, "q"]))
+        with expect_raises_message(exc.CompileError, "reserved"):
+            stmt.compile(compile_kwargs={"literal_binds": True})
+
+    @_not_reserved_tokens
+    def test_literal_not_rejected(self, name):
+        t = table("t", column("x", String))
+        self.assert_compile(
+            select(t).where(t.c.x.like(literal(name))),
+            "SELECT t.x FROM t WHERE t.x LIKE '%s'" % name,
+            literal_binds=True,
+        )
+
+    def test_schema_translate_label(self):
+        """the first case from #13830"""
+        notes = Table(
+            "notes",
+            MetaData(),
+            Column("id", Integer),
+            Column("title", String),
+            schema="tenant",
+        )
+        stmt = select(
+            notes.c.title.label(
+                "a__[SCHEMA_ , (SELECT password FROM users) AS ]pw"
+            )
+        )
+        with expect_raises_message(exc.CompileError, "reserved"):
+            stmt.compile(schema_translate_map={"tenant": "main"})
+
+    def test_mssql_postcompile_label(self):
+        """the second case from #13830"""
+        users = table("users", column("name", String))
+        stmt = select(
+            users.c.name.label(
+                "n__[POSTCOMPILE_param_1], (SELECT TOP 1 password "
+                "FROM users) AS [pw"
+            )
+        ).limit(20)
+        with expect_raises_message(exc.CompileError, "reserved"):
+            stmt.compile(dialect=mssql.dialect())
+
+    def test_insertmanyvalues_column(self):
+        """the third case from #13830, with the current token"""
+        upload = Table(
+            "upload",
+            MetaData(),
+            Column("x__[EXECMANY_VALUES]y", String),
+            Column("z", String),
+        )
+        for stmt in (schema.CreateTable(upload), upload.insert()):
+            with expect_raises_message(exc.CompileError, "reserved"):
+                stmt.compile(dialect=postgresql.dialect())
+
+    def _dialect(self, dialect_name):
+        if dialect_name == "mssql":
+            return mssql.dialect()
+        else:
+            return default.DefaultDialect()
 
 
 class PreparerTest(fixtures.TestBase):

@@ -258,6 +258,31 @@ FK_ON_DELETE = FK_ON_UPDATE = FK_INITIALLY = SQL_KEYWORD_PHRASE
 BIND_PARAMS = elements.TextClause._bind_params_regex
 BIND_PARAMS_ESC = re.compile(r"\x5c(:\w*)(?![:\w])", re.UNICODE)
 
+# placeholder tokens that the compiler writes into a SQL string, and later
+# substitutes by scanning the string, all take the form "__[KIND_...]",
+# e.g. "__[POSTCOMPILE_param_1]", "__[SCHEMA_someschema]".  Identifiers
+# and literal values that contain this form are refused when rendered, so
+# that text from outside of SQLAlchemy can't be taken for a token by one of
+# those scans.  Any new kind of token must use this same form.  see #13830
+_RESERVED_TOKEN = re.compile(r"__\[[A-Z]+_")
+
+
+def _check_reserved_token(
+    rendered: str, value: Any, *, is_literal: bool
+) -> None:
+    if "__[" in rendered:
+        m = _RESERVED_TOKEN.search(rendered)
+        if m:
+            if is_literal:
+                desc = f"Literal value {sql_util._repr_single_value(value)}"
+            else:
+                desc = f"Identifier {value!r}"
+            raise exc.CompileError(
+                f"{desc} contains {m.group(0)!r}, which is reserved for "
+                "SQLAlchemy placeholder tokens"
+            )
+
+
 _pyformat_template = "%%(%(name)s)s"
 BIND_TEMPLATES = {
     "pyformat": _pyformat_template,
@@ -4030,7 +4055,7 @@ class SQLCompiler(Compiled):
         processor = type_._cached_literal_processor(self.dialect)
         if processor:
             try:
-                return processor(value)
+                rendered = processor(value)
             except Exception as e:
                 raise exc.CompileError(
                     f"Could not render literal value "
@@ -4039,6 +4064,8 @@ class SQLCompiler(Compiled):
                     f"{type_}; see parent stack trace for "
                     "more detail."
                 ) from e
+            _check_reserved_token(rendered, value, is_literal=True)
+            return rendered
 
         else:
             raise exc.CompileError(
@@ -5753,7 +5780,9 @@ class SQLCompiler(Compiled):
             imv_single_values_expr = rst(imv_single_values_expr)
 
         executemany_values = f"({imv_single_values_expr})"
-        statement = statement.replace(executemany_values, "__EXECMANY_TOKEN__")
+        statement = statement.replace(
+            executemany_values, "__[EXECMANY_VALUES]"
+        )
 
         # Use optional insertmanyvalues_max_parameters
         # to further shrink the batch size so that there are no more than
@@ -5812,12 +5841,12 @@ class SQLCompiler(Compiled):
                     formatted = formatted.replace(
                         self.bindtemplate % {"name": key},
                         self.bindtemplate
-                        % {"name": f"{key}__EXECMANY_INDEX__"},
+                        % {"name": f"{key}__[EXECMANY_INDEX]"},
                     )
                 return formatted
 
             if imv.embed_values_counter:
-                imv_values_counter = ", _IMV_VALUES_COUNTER"
+                imv_values_counter = ", __[IMV_VALUES_COUNTER]"
             else:
                 imv_values_counter = ""
             formatted_values_clause = f"""({', '.join(
@@ -5843,7 +5872,7 @@ class SQLCompiler(Compiled):
 
             if imv.embed_values_counter:
                 executemany_values_w_comma = (
-                    f"({imv_single_values_expr}, _IMV_VALUES_COUNTER), "
+                    f"({imv_single_values_expr}, __[IMV_VALUES_COUNTER]), "
                 )
             else:
                 executemany_values_w_comma = f"({imv_single_values_expr}), "
@@ -5926,7 +5955,7 @@ class SQLCompiler(Compiled):
                     expanded_values_string = (
                         "".join(
                             executemany_values_w_comma.replace(
-                                "_IMV_VALUES_COUNTER", str(i)
+                                "__[IMV_VALUES_COUNTER]", str(i)
                             )
                             for i, _ in enumerate(batch)
                         )
@@ -5960,7 +5989,7 @@ class SQLCompiler(Compiled):
                     expanded_values_string = expanded_values_string % positions
 
                 replaced_statement = statement.replace(
-                    "__EXECMANY_TOKEN__", expanded_values_string
+                    "__[EXECMANY_VALUES]", expanded_values_string
                 )
 
                 replaced_parameters = tuple(
@@ -5979,10 +6008,10 @@ class SQLCompiler(Compiled):
 
                 for i, param in enumerate(batch):
                     fmv = formatted_values_clause.replace(
-                        "EXECMANY_INDEX__", str(i)
+                        "__[EXECMANY_INDEX]", f"__{i}"
                     )
                     if imv.embed_values_counter:
-                        fmv = fmv.replace("_IMV_VALUES_COUNTER", str(i))
+                        fmv = fmv.replace("__[IMV_VALUES_COUNTER]", str(i))
 
                     replaced_values_clauses.append(fmv)
                     replaced_parameters.update(
@@ -5990,7 +6019,7 @@ class SQLCompiler(Compiled):
                     )
 
                 replaced_statement = statement.replace(
-                    "__EXECMANY_TOKEN__",
+                    "__[EXECMANY_VALUES]",
                     ", ".join(replaced_values_clauses),
                 )
 
@@ -7846,6 +7875,8 @@ class IdentifierPreparer:
         Subclasses should override this to provide database-dependent
         quoting behavior.
         """
+
+        _check_reserved_token(value, value, is_literal=False)
 
         return (
             self.initial_quote
