@@ -777,6 +777,38 @@ class InsertManyValuesTest(fixtures.RemovesEvents, fixtures.TablesTest):
             Column("id", Integer, primary_key=True),
             Column("data", String(50), unique=True),
         )
+        Table(
+            "token_names",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("x__EXECMANY_TOKEN__y", String(50)),
+            Column("x_IMV_VALUES_COUNTER", String(50)),
+        )
+
+    def test_names_resembling_former_tokens(self, connection):
+        """test #13830; names that match tokens formerly used by
+        insertmanyvalues are left alone"""
+
+        table = self.tables.token_names
+        stmt = table.insert().returning(table.c.id)
+        ids = connection.scalars(
+            stmt,
+            [
+                {"x__EXECMANY_TOKEN__y": f"d{i}", "x_IMV_VALUES_COUNTER": "e"}
+                for i in range(3)
+            ],
+        ).all()
+        eq_(
+            connection.execute(
+                select(
+                    table.c.x__EXECMANY_TOKEN__y,
+                    table.c.x_IMV_VALUES_COUNTER,
+                )
+                .where(table.c.id.in_(ids))
+                .order_by(table.c.x__EXECMANY_TOKEN__y)
+            ).all(),
+            [("d0", "e"), ("d1", "e"), ("d2", "e")],
+        )
 
     @testing.variation("use_returning", [True, False])
     def test_returning_integrity_error(self, connection, use_returning):

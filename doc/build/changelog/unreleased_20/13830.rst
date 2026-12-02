@@ -1,0 +1,16 @@
+.. change::
+    :tags: bug, sql
+    :tickets: 13830
+    :versions: 2.1.10
+
+    Fixed issue where an identifier such as a label, column or table name, or
+    a string value rendered inline into a statement, that contained the same
+    text as one of the placeholder tokens SQLAlchemy uses internally, such as
+    ``__[POSTCOMPILE_name]`` or ``__[SCHEMA_name]``, would have that text
+    replaced when the statement was executed, breaking the quoting of the
+    identifier or string.  Where such a name or value was taken from untrusted
+    input, SQL could be injected into the statement.  Identifiers and inline
+    literal values that contain the sequence ``__[`` followed by an uppercase
+    word and an underscore are now refused with a :class:`.CompileError`.
+    Values passed as bound parameters, which is the default, are not
+    affected.

@@ -480,7 +480,7 @@ def _replace_bindmarkers(
             col,
             col_value,
             re.sub(
-                r"__BINDMARKER_~~(.+?)~~",
+                r"__\[BINDMARKER_~~(.+?)~~\]",
                 replace_marker,
                 compiled_str,
             ),
