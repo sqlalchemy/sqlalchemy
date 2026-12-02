@@ -128,6 +128,8 @@ Currently maintained external dialect projects for SQLAlchemy include:
 +------------------------------------------------+---------------------------------------+
 | MongoDB                                        | pymongosql_                           |
 +------------------------------------------------+---------------------------------------+
+| MySQL and MariaDB (via rustmy)                 | rustmy_                               |
++------------------------------------------------+---------------------------------------+
 | OceanBase                                      | oceanbase-sqlalchemy_                 |
 +------------------------------------------------+---------------------------------------+
 | OpenGauss                                      | openGauss-sqlalchemy_                 |
@@ -203,3 +205,4 @@ Currently maintained external dialect projects for SQLAlchemy include:
 .. _pymongosql: https://pypi.org/project/pymongosql/
 .. _adbc-driver-redis: https://pypi.org/project/adbc-driver-redis/
 .. _opteryx-sqlalchemy: https://github.com/mabel-dev/opteryx-sqlalchemy
+.. _rustmy: https://pypi.org/project/rustmy/
