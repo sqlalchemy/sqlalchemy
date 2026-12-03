@@ -240,8 +240,7 @@ Multiranges are supported by PostgreSQL 14 and above.  SQLAlchemy's
 multirange datatypes deal in lists of :class:`_postgresql.Range` types.
 
 Multiranges are supported on the psycopg, asyncpg, and pg8000 dialects
-**only**.  The psycopg2 dialect, which is SQLAlchemy's default ``postgresql``
-dialect, **does not** support multirange datatypes.
+**only**.  The psycopg2 dialect **does not** support multirange datatypes.
 
 .. versionadded:: 2.0 Added support for MULTIRANGE datatypes.
    SQLAlchemy represents a multirange value as a list of

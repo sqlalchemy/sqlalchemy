@@ -126,17 +126,17 @@ def generate_db_urls(db_urls, extra_drivers):
         --dburi postgresql://db1  \
         --dburi postgresql://db2  \
         --dburi postgresql://db2  \
-        --dbdriver=psycopg2 --dbdriver=asyncpg
+        --dbdriver=psycopg --dbdriver=asyncpg
 
-    Noting that the default postgresql driver is psycopg2,  the output
+    Noting that the default postgresql driver is psycopg,  the output
     would be:
 
     .. sourcecode:: text
 
-        postgresql+psycopg2://db1
+        postgresql+psycopg://db1
         postgresql+asyncpg://db1
-        postgresql+psycopg2://db2
-        postgresql+psycopg2://db3
+        postgresql+psycopg://db2
+        postgresql+psycopg://db3
 
     That is, for the driver in a --dburi, we want to keep that and use that
     driver for each URL it's part of .   For a driver that is only

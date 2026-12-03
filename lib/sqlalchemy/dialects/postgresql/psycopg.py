@@ -17,9 +17,10 @@ r"""
 database driver, formerly known as ``psycopg2``.  This driver is different
 enough from its ``psycopg2`` predecessor that SQLAlchemy supports it
 via a totally separate dialect; support for ``psycopg2`` is expected to remain
-for as long as that package continues to function for modern Python versions,
-and also remains the default dialect for the ``postgresql://`` dialect
-series.
+for as long as that package continues to function for modern Python versions.
+
+.. versionchanged:: 2.1  ``psycopg`` is now the default dialect for the
+   ``postgresql://`` dialect series, replacing ``psycopg2``.
 
 The SQLAlchemy ``psycopg`` dialect provides both a sync and an async
 implementation under the same dialect name. The proper version is

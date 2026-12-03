@@ -166,11 +166,14 @@ dialects, see :ref:`dialect_toplevel`.
 PostgreSQL
 ^^^^^^^^^^
 
-The PostgreSQL dialect uses psycopg2 as the default DBAPI.  Other
-PostgreSQL DBAPIs include pg8000 and asyncpg::
+The PostgreSQL dialect uses psycopg (a.k.a. psycopg 3) as the default DBAPI.
+Other PostgreSQL DBAPIs include psycopg2, pg8000 and asyncpg::
 
     # default
     engine = create_engine("postgresql://scott:tiger@localhost/mydatabase")
+
+    # psycopg
+    engine = create_engine("postgresql+psycopg://scott:tiger@localhost/mydatabase")
 
     # psycopg2
     engine = create_engine("postgresql+psycopg2://scott:tiger@localhost/mydatabase")
@@ -200,19 +203,20 @@ More notes on connecting to MySQL at :ref:`mysql_toplevel`.
 Oracle
 ^^^^^^^^^^
 
-The preferred Oracle Database dialect uses the python-oracledb driver as the
+The Oracle Database dialect uses the python-oracledb driver as the default
 DBAPI::
 
+      # default
+      engine = create_engine("oracle://scott:tiger@127.0.0.1:1521/?service_name=freepdb1")
+
+      # python-oracledb
       engine = create_engine(
           "oracle+oracledb://scott:tiger@127.0.0.1:1521/?service_name=freepdb1"
       )
 
       engine = create_engine("oracle+oracledb://scott:tiger@tnsalias")
 
-For historical reasons, the Oracle dialect uses the obsolete cx_Oracle driver
-as the default DBAPI::
-
-      engine = create_engine("oracle://scott:tiger@127.0.0.1:1521/?service_name=freepdb1")
+The obsolete cx_Oracle driver remains available as well::
 
       engine = create_engine("oracle+cx_oracle://scott:tiger@tnsalias")
 

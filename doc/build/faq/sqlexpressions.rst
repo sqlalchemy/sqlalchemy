@@ -403,7 +403,7 @@ like:
 
     SELECT a, b FROM some_table WHERE a = 5 AND c = 10 AND num % modulus = 0
 
-The default compilers for databases like PostgreSQL (default DBAPI is psycopg2)
+The default compilers for databases like PostgreSQL (default DBAPI is psycopg)
 and MySQL (default DBAPI is mysqlclient) will have this percent sign
 escaping behavior:
 
