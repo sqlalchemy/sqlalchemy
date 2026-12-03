@@ -10,6 +10,7 @@ from sqlalchemy import Identity
 from sqlalchemy import Index
 from sqlalchemy import insert
 from sqlalchemy import Integer
+from sqlalchemy import JSON
 from sqlalchemy import literal
 from sqlalchemy import literal_column
 from sqlalchemy import MetaData
@@ -1976,3 +1977,78 @@ class TableValuedFunctionTest(fixtures.TestBase, testing.AssertsCompiledSQL):
             stmt,
             f"SELECT 1 FROM {fn_call.name}(:{fn_call.name}_1)",
         )
+
+
+class JSONCompileTest(fixtures.TestBase, AssertsCompiledSQL):
+    __dialect__ = oracle.OracleDialect()
+
+    @testing.fixture
+    def json_table(self):
+        return table("t", column("id", Integer), column("data", JSON))
+
+    @testing.combinations(
+        (lambda t: t.c.data["k1"], "JSON_QUERY(t.data, {path})", "'$.\"k1\"'"),
+        (lambda t: t.c.data[5], "JSON_QUERY(t.data, {path})", "'$[5]'"),
+        (
+            lambda t: t.c.data[("k1", 5, "k2")],
+            "JSON_QUERY(t.data, {path})",
+            '\'$."k1"[5]."k2"\'',
+        ),
+        (
+            lambda t: t.c.data["k1"].as_string(),
+            "JSON_VALUE(t.data, {path} "
+            "RETURNING VARCHAR2(4000) ERROR ON ERROR)",
+            "'$.\"k1\"'",
+        ),
+        (
+            lambda t: t.c.data["k1"].as_integer(),
+            "JSON_VALUE(t.data, {path} RETURNING INTEGER ERROR ON ERROR)",
+            "'$.\"k1\"'",
+        ),
+        (
+            lambda t: t.c.data["k1"].as_float(),
+            "JSON_VALUE(t.data, {path} RETURNING FLOAT ERROR ON ERROR)",
+            "'$.\"k1\"'",
+        ),
+        (
+            lambda t: t.c.data["k1"].as_numeric(10, 2),
+            "JSON_VALUE(t.data, {path} "
+            "RETURNING NUMBER(10, 2) ERROR ON ERROR)",
+            "'$.\"k1\"'",
+        ),
+        (
+            lambda t: t.c.data["k1"].as_boolean(),
+            "CASE JSON_VALUE(t.data, {path}) WHEN 'true' THEN 1 "
+            "WHEN 'false' THEN 0 ELSE CAST(JSON_VALUE(t.data, {path}) "
+            "AS NUMBER(1)) END",
+            "'$.\"k1\"'",
+        ),
+        argnames="expr, json_expr, literal_path",
+    )
+    @testing.variation("render", ["postcompile", "literal_execute", "literal"])
+    def test_json_path_is_literal_execute(
+        self, json_table, expr, json_expr, literal_path, render
+    ):
+        """test #13829"""
+        expr = resolve_lambda(expr, t=json_table)
+        stmt = select(expr.label("x")).where(json_table.c.id == 5)
+
+        if render.postcompile:
+            # path is a literal execute parameter, rendered at execution
+            # time
+            json_sql = json_expr.format(path="__[POSTCOMPILE_data_1]")
+            expected = f"SELECT {json_sql} AS x FROM t WHERE t.id = :id_1"
+            self.assert_compile(stmt, expected)
+        elif render.literal_execute:
+            # path is rendered inline at execution time; other parameters
+            # remain bound
+            json_sql = json_expr.format(path=literal_path)
+            expected = f"SELECT {json_sql} AS x FROM t WHERE t.id = :id_1"
+            self.assert_compile(stmt, expected, render_postcompile=True)
+        elif render.literal:
+            # all parameters rendered inline
+            json_sql = json_expr.format(path=literal_path)
+            expected = f"SELECT {json_sql} AS x FROM t WHERE t.id = 5"
+            self.assert_compile(stmt, expected, literal_binds=True)
+        else:
+            render.fail()

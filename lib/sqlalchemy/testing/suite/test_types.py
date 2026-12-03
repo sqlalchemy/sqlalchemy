@@ -47,6 +47,7 @@ from ... import select
 from ... import String
 from ... import testing
 from ... import Text
+from ... import text
 from ... import Time
 from ... import TIMESTAMP
 from ... import type_coerce
@@ -57,6 +58,7 @@ from ... import UUID
 from ... import Uuid
 from ...orm import declarative_base
 from ...orm import Session
+from ...sql import column
 from ...sql import sqltypes
 from ...sql.sqltypes import LargeBinary
 from ...sql.sqltypes import PickleType
@@ -1760,6 +1762,105 @@ class JSONTest(fixtures.TablesTest):
 
             # make sure we get a row even if value is None
             eq_(row, (compare_value,))
+
+    @testing.combinations(
+        ("string", ("value1", "value2", "value3", "value4")),
+        ("integer", (5, 10, 15, 20)),
+        ("boolean", (True, False, False, True)),
+        ("json", ({"a": 1}, {"b": 2}, {"c": 3}, {"d": 4})),
+        argnames="datatype, values",
+    )
+    @testing.variation("json_access", ["getitem", "array_index", "path"])
+    @testing.variation("clause", ["columns", "where"])
+    @testing.variation("render", ["cached", "literal_binds"])
+    def test_index_distinct_per_statement(
+        self,
+        connection,
+        datatype,
+        values,
+        json_access: Variation,
+        clause: Variation,
+        render: Variation,
+    ):
+        """statements that differ only in their JSON index or path share
+        the same cache key; ensure each one uses its own index or path
+        when compiled from the cache, as well as when rendered with
+        literal_binds.  Several statements are run in sequence so that
+        the cache is exercised past its first use.  #13829
+
+        """
+        data_table = self.tables.data_table
+
+        if datatype == "json" and clause.where:
+            config.skip_test("JSON elements can't be compared portably")
+
+        if json_access.getitem:
+            indexes = [f"key{i}" for i in range(1, len(values) + 1)]
+            data_element = dict(zip(indexes, values))
+        elif json_access.array_index:
+            if not requirements.json_array_indexes.enabled:
+                config.skip_test("json_array_indexes not supported")
+            data_element = list(values)
+            indexes = list(range(len(values)))
+        elif json_access.path:
+            data_element = {"key1": {"key2": list(values)}}
+            indexes = [("key1", "key2", i) for i in range(len(values))]
+        else:
+            json_access.fail()
+
+        connection.execute(
+            data_table.insert(), {"name": "r1", "data": data_element}
+        )
+
+        # ensure statements are cached regardless of how the test engine
+        # is configured
+        connection = connection.execution_options(compiled_cache={})
+
+        def run(stmt):
+            if render.cached:
+                return connection.execute(stmt).all()
+            elif render.literal_binds:
+                literal_sql = str(
+                    stmt.compile(
+                        connection, compile_kwargs={"literal_binds": True}
+                    )
+                )
+                return connection.execute(
+                    text(literal_sql).columns(
+                        *[
+                            column(col.name, col.type)
+                            for col in stmt.selected_columns
+                        ]
+                    )
+                ).all()
+            else:
+                render.fail()
+
+        results = []
+        for index in indexes:
+            expr = data_table.c.data[index]
+            if datatype != "json":
+                expr = getattr(expr, f"as_{datatype}")()
+
+            if clause.columns:
+                results.append(run(select(expr.label("value"))))
+            elif clause.where:
+                # compare each element to the same value so that the
+                # statements have the same structure; only elements equal
+                # to the first one match
+                results.append(
+                    run(select(data_table.c.name).where(expr == values[0]))
+                )
+            else:
+                clause.fail()
+
+        if clause.columns:
+            eq_(results, [[(value,)] for value in values])
+        else:
+            eq_(
+                results,
+                [[("r1",)] if value == values[0] else [] for value in values],
+            )
 
     @testing.combinations(
         (True,),

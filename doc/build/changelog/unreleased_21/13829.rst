@@ -1,0 +1,12 @@
+.. change::
+    :tags: bug, oracle
+    :tickets: 13829
+
+    Fixed critical issue in the Oracle dialect's new JSON support where the
+    key or path given to an index operation on a :class:`_types.JSON` column,
+    such as ``table.c.data["key"]`` or ``table.c.data[("key", 1)]``, would be
+    stored in the SQL compilation cache as part of the SQL string itself.
+    Subsequent statements of the same structure that used a different JSON
+    key would then use the cached SQL with the original key, returning or
+    filtering on the wrong JSON element.  The parameters are now correctly
+    rendered outside of the caching step.
