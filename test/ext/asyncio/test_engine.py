@@ -485,6 +485,8 @@ class AsyncEngineTest(EngineFixture):
 
         is_true(conn.in_transaction())
         is_false(conn.in_nested_transaction())
+        is_true(trans.is_active)
+        is_true(trans.is_valid)
 
         is_(trans.sync_transaction, conn.get_transaction().sync_transaction)
 
@@ -511,6 +513,22 @@ class AsyncEngineTest(EngineFixture):
         is_none(conn.get_transaction())
         is_false(conn.in_transaction())
         is_false(conn.in_nested_transaction())
+        is_false(trans.is_active)
+        is_false(trans.is_valid)
+
+    @async_test
+    async def test_prepare_on_non_two_phase_transaction(
+        self, async_connection
+    ):
+        trans = await async_connection.begin()
+        is_false(trans.is_two_phase)
+        is_none(trans.xid)
+        with expect_raises_message(
+            exc.InvalidRequestError,
+            "This transaction is not a two phase transaction",
+        ):
+            await trans.prepare()
+        await trans.rollback()
 
     @testing.requires.queue_pool
     @async_test
@@ -974,6 +992,198 @@ class AsyncEngineTest(EngineFixture):
 
         with expect_raises(exc.DBAPIError):
             await engine.connect()
+
+
+class AsyncTwoPhaseTest(EngineFixture):
+    """test two-phase transactions via AsyncConnection.
+
+    the requirements are class level since the two_phase_transactions
+    requirement queries the database, which can't be done from a decorator on
+    an @async_test function
+
+    """
+
+    __backend__ = True
+    __requires__ = ("async_dialect", "two_phase_transactions")
+
+    async def _committed_user_name(self, async_engine):
+        """return the name of user 100 as seen from a new connection, so that
+        only a committed row is visible; None if there's no such row"""
+
+        users = self.tables.users
+        async with async_engine.connect() as conn:
+            return await conn.scalar(
+                select(users.c.user_name).where(users.c.user_id == 100)
+            )
+
+    @async_test
+    async def test_two_phase_transaction(self, async_engine, async_connection):
+        conn = async_connection
+        users = self.tables.users
+
+        trans = await conn.begin_twophase()
+        is_true(trans.is_two_phase)
+        is_true(conn.in_transaction())
+
+        await conn.execute(
+            users.insert(), {"user_id": 100, "user_name": "user100"}
+        )
+        await trans.prepare()
+        await trans.commit()
+
+        is_false(trans.is_active)
+        is_false(conn.in_transaction())
+        eq_(await self._committed_user_name(async_engine), "user100")
+
+    @async_test
+    async def test_two_phase_transaction_rollback(
+        self, async_engine, async_connection
+    ):
+        conn = async_connection
+        users = self.tables.users
+
+        trans = await conn.begin_twophase()
+        await conn.execute(
+            users.insert(), {"user_id": 100, "user_name": "user100"}
+        )
+        await trans.rollback()
+
+        is_false(trans.is_active)
+        is_false(conn.in_transaction())
+        is_none(await self._committed_user_name(async_engine))
+
+    @testing.variation(
+        "outcome", ["commit", "exception", "exception_after_prepare"]
+    )
+    @async_test
+    async def test_two_phase_context_manager(self, async_engine, outcome):
+        """test the async with form, which commits or rolls back the
+        two-phase transaction on exit"""
+
+        users = self.tables.users
+
+        async with async_engine.connect() as conn:
+            if outcome.commit:
+                async with conn.begin_twophase() as trans:
+                    await conn.execute(
+                        users.insert(),
+                        {"user_id": 100, "user_name": "user100"},
+                    )
+                    await trans.prepare()
+            elif outcome.exception or outcome.exception_after_prepare:
+                with expect_raises_message(ValueError, "boom"):
+                    async with conn.begin_twophase() as trans:
+                        await conn.execute(
+                            users.insert(),
+                            {"user_id": 100, "user_name": "user100"},
+                        )
+                        if outcome.exception_after_prepare:
+                            await trans.prepare()
+                        raise ValueError("boom")
+            else:
+                outcome.fail()
+
+            is_true(trans.is_two_phase)
+            is_false(trans.is_active)
+            is_false(conn.in_transaction())
+
+        eq_(
+            await self._committed_user_name(async_engine),
+            "user100" if outcome.commit else None,
+        )
+
+    @testing.variation("explicit_xid", [True, False])
+    @async_test
+    async def test_two_phase_transaction_xid(
+        self, async_connection, explicit_xid
+    ):
+        conn = async_connection
+
+        if explicit_xid:
+            # the form of an xid is driver specific, e.g. a tuple for
+            # oracledb
+            xid = conn.dialect.create_xid()
+            trans = conn.begin_twophase(xid)
+        else:
+            trans = conn.begin_twophase()
+
+        # the xid is that of the sync transaction, which doesn't exist
+        # until the AsyncTransaction is started
+        with expect_raises(asyncio_exc.AsyncContextNotStarted):
+            trans.xid
+
+        await trans
+
+        if explicit_xid:
+            eq_(trans.xid, xid)
+        else:
+            # generated by the dialect
+            is_not(trans.xid, None)
+
+        await trans.rollback()
+
+    @async_test
+    async def test_two_phase_get_transaction(
+        self, async_engine, async_connection
+    ):
+        conn = async_connection
+        users = self.tables.users
+        xid = conn.dialect.create_xid()
+
+        await conn.run_sync(lambda sync_conn: sync_conn.begin_twophase(xid))
+
+        # the transaction was begun on the sync connection, so
+        # get_transaction() has to regenerate the proxy
+        trans = conn.get_transaction()
+        is_not(trans, None)
+        is_true(trans.is_two_phase)
+        eq_(trans.xid, xid)
+
+        await conn.execute(
+            users.insert(), {"user_id": 100, "user_name": "user100"}
+        )
+        await trans.prepare()
+        await trans.commit()
+
+        eq_(await self._committed_user_name(async_engine), "user100")
+
+
+class AsyncTwoPhaseRecoveryTest(EngineFixture):
+    __backend__ = True
+    __requires__ = ("async_dialect", "two_phase_recovery")
+
+    @testing.variation("commit", [True, False])
+    @async_test
+    async def test_two_phase_recover(self, async_engine, commit):
+        users = self.tables.users
+
+        async with async_engine.connect() as conn:
+            trans = await conn.begin_twophase()
+            await conn.execute(
+                users.insert(), {"user_id": 100, "user_name": "user100"}
+            )
+            await trans.prepare()
+            xid = trans.xid
+            await conn.invalidate()
+
+        async with async_engine.connect() as conn:
+            # the xid reported by the AsyncTransaction is the one the
+            # database knows the prepared transaction by
+            recoverables = await conn.recover_twophase()
+            is_true(xid in recoverables)
+
+            if commit:
+                await conn.commit_prepared(xid, recover=True)
+            else:
+                await conn.rollback_prepared(xid, recover=True)
+
+        async with async_engine.connect() as conn:
+            eq_(
+                await conn.scalar(
+                    select(users.c.user_name).where(users.c.user_id == 100)
+                ),
+                "user100" if commit else None,
+            )
 
 
 class AsyncCreatePoolTest(fixtures.TestBase):
