@@ -186,8 +186,10 @@ class AsyncAdapt_aiosqlite_cursor:
         parameters: Optional[_DBAPISingleExecuteParams] = None,
     ) -> Any:
 
+        driver_cursor: Optional[AsyncIODBAPICursor] = None
         try:
             _cursor: AsyncIODBAPICursor = self.await_(self._connection.cursor())  # type: ignore[arg-type] # noqa: E501
+            driver_cursor = _cursor
 
             if parameters is None:
                 self.await_(_cursor.execute(operation))
@@ -209,7 +211,11 @@ class AsyncAdapt_aiosqlite_cursor:
                 self.await_(_cursor.close())
             else:
                 self._cursor = _cursor  # type: ignore[misc]
-        except Exception as error:
+        except BaseException as error:
+            if driver_cursor is not None:
+                self._close_interrupted(driver_cursor, error)
+            if not isinstance(error, Exception):
+                raise
             self._adapt_connection._handle_exception(error)
 
     def executemany(
@@ -217,15 +223,37 @@ class AsyncAdapt_aiosqlite_cursor:
         operation: Any,
         seq_of_parameters: _DBAPIMultiExecuteParams,
     ) -> Any:
+        driver_cursor: Optional[AsyncIODBAPICursor] = None
         try:
             _cursor: AsyncIODBAPICursor = self.await_(self._connection.cursor())  # type: ignore[arg-type] # noqa: E501
+            driver_cursor = _cursor
             self.await_(_cursor.executemany(operation, seq_of_parameters))
             self.description = None
             self.lastrowid = _cursor.lastrowid
             self.rowcount = _cursor.rowcount
             self.await_(_cursor.close())
-        except Exception as error:
+        except BaseException as error:
+            if driver_cursor is not None:
+                self._close_interrupted(driver_cursor, error)
+            if not isinstance(error, Exception):
+                raise
             self._adapt_connection._handle_exception(error)
+
+    def _close_interrupted(
+        self, cursor: AsyncIODBAPICursor, error: BaseException
+    ) -> None:
+        # an exit exception such as asyncio.CancelledError invalidates the
+        # connection without the cursor being closed.  sqlite3 as of
+        # Python 3.11 does not finalize a closed connection's statements,
+        # so a cursor left open keeps the database file locked until it's
+        # garbage collected.  close it here; aiosqlite runs the close on
+        # its worker thread after the interrupted statement completes.
+        # see #13831
+        if util.is_exit_exception(error):
+            try:
+                self.await_(cursor.close())
+            except Exception:
+                pass
 
     def setinputsizes(self, *inputsizes: Any) -> None:
         pass
