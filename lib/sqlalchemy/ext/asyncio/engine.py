@@ -363,7 +363,7 @@ class AsyncConnection(  # type: ignore[misc]
 
             :meth:`_engine.Connection.begin_twophase`
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         """
         assert self._proxied
@@ -376,7 +376,7 @@ class AsyncConnection(  # type: ignore[misc]
 
             :meth:`_engine.Connection.recover_twophase`
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         """
 
@@ -389,7 +389,7 @@ class AsyncConnection(  # type: ignore[misc]
 
             :meth:`_engine.Connection.rollback_prepared`
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         """
 
@@ -404,7 +404,7 @@ class AsyncConnection(  # type: ignore[misc]
 
             :meth:`_engine.Connection.commit_prepared`
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         """
 
@@ -1482,7 +1482,7 @@ class AsyncTransaction(
     def is_two_phase(self) -> bool:
         """True if this transaction is a two-phase transaction.
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         .. seealso::
 
@@ -1500,7 +1500,7 @@ class AsyncTransaction(
         including one that was generated when no id was passed to
         :meth:`_asyncio.AsyncConnection.begin_twophase`.
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         """
         proxied = self._proxied
@@ -1550,7 +1550,7 @@ class AsyncTransaction(
 
         After a PREPARE, the transaction can be committed.
 
-        .. versionadded:: 2.1
+        .. versionadded:: 2.1.10
 
         .. seealso::
 
