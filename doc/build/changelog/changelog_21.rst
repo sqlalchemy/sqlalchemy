@@ -9,6 +9,10 @@
 
 
 .. changelog::
+    :version: 2.1.11
+    :include_notes_from: unreleased_21
+
+.. changelog::
     :version: 2.1.10
     :released: December 4, 2026
 
