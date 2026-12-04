@@ -10,7 +10,80 @@
 
 .. changelog::
     :version: 2.1.10
-    :include_notes_from: unreleased_21
+    :released: December 4, 2026
+
+    .. change::
+        :tags: usecase, asyncio
+        :tickets: 12803
+
+        Added two-phase transaction support to the asyncio extension.  The
+        :meth:`_asyncio.AsyncConnection.begin_twophase` method returns an
+        :class:`_asyncio.AsyncTransaction` that provides the
+        :meth:`_asyncio.AsyncTransaction.prepare` method along with the
+        :attr:`_asyncio.AsyncTransaction.is_two_phase` and
+        :attr:`_asyncio.AsyncTransaction.xid` attributes, and the
+        :meth:`_asyncio.AsyncConnection.recover_twophase`,
+        :meth:`_asyncio.AsyncConnection.commit_prepared` and
+        :meth:`_asyncio.AsyncConnection.rollback_prepared` methods are added
+        as proxies for the corresponding :class:`_engine.Connection` methods.
+        Pull request courtesy Vinayak.
+
+    .. change::
+        :tags: bug, orm
+        :tickets: 13799
+
+        Fixed issue where criteria added to a relationship using
+        :meth:`.PropComparator.and_` within :func:`_orm.lazyload`,
+        :func:`_orm.selectinload` or :func:`_orm.subqueryload` would also be
+        applied to further relationship loads of the same entity beneath that
+        relationship, such as the next level of a self-referential relationship,
+        filtering the collections at those levels as well.  The criteria now
+        applies only to the relationship that the loader option refers to, as was
+        already the case for :func:`_orm.joinedload`, so that additional rows may
+        be loaded at deeper levels.  To apply the criteria to subsequent levels,
+        :meth:`.PropComparator.and_` may be added to the loader option for each
+        level, or in the case of :func:`_orm.selectinload`,
+        :paramref:`_orm.selectinload.recursion_depth` may be used, where the
+        criteria continues to apply to each level loaded by that recursion.
+
+    .. change::
+        :tags: bug, orm, regression
+        :tickets: 13817
+
+        Fixed regression caused by :ticket:`8601` where
+        :meth:`_sql.Select.filter_by` would raise
+        :class:`_exc.AmbiguousColumnError` when selecting a mapped entity or
+        attribute along with a SQL function, :class:`.hybrid_property` or other
+        expression derived from that same entity, as the expression would be
+        counted as a separate FROM clause entity.  Original pull request
+        courtesy Frazer McLean.
+
+    .. change::
+        :tags: bug, orm, regression
+        :tickets: 13818
+
+        Fixed regression caused by :ticket:`12168` where a collection-based
+        :func:`_orm.relationship` using the
+        :ref:`orm_declarative_native_dataclasses` feature with a
+        :paramref:`_orm.relationship.collection_class` that is a function rather
+        than a class, such as the one returned by :func:`.ordering_list`, would
+        raise an error if :paramref:`_orm.relationship.default_factory` were set
+        to the plain ``list``, ``set`` or ``dict`` type that the collection is
+        based on.  The fix for :ticket:`13718` which accepts the plain collection
+        type now applies to function-based collection factories as well.
+
+    .. change::
+        :tags: bug, oracle
+        :tickets: 13829
+
+        Fixed critical issue in the Oracle dialect's new JSON support where the
+        key or path given to an index operation on a :class:`_types.JSON` column,
+        such as ``table.c.data["key"]`` or ``table.c.data[("key", 1)]``, would be
+        stored in the SQL compilation cache as part of the SQL string itself.
+        Subsequent statements of the same structure that used a different JSON
+        key would then use the cached SQL with the original key, returning or
+        filtering on the wrong JSON element.  The parameters are now correctly
+        rendered outside of the caching step.
 
 .. changelog::
     :version: 2.1.9
