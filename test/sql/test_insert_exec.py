@@ -870,7 +870,14 @@ class InsertManyValuesTest(fixtures.RemovesEvents, fixtures.TablesTest):
             _cursor.FullyBufferedCursorFetchStrategy,
         )
         assert not result.closed
-        eq_(result.mappings().all(), data)
+
+        # without sort_by_parameter_order, RETURNING order is not
+        # guaranteed; SQL Server has been observed to return a batch in
+        # reverse order
+        eq_(
+            sorted(result.mappings().all(), key=lambda row: row["x"]),
+            sorted(data, key=lambda row: row["x"]),
+        )
 
         assert result._soft_closed
         # assert result.closed
@@ -1118,8 +1125,10 @@ class InsertManyValuesTest(fixtures.RemovesEvents, fixtures.TablesTest):
         data = [{"x": "x%d" % i, "y": "y%d" % i} for i in range(1, total_rows)]
         result = conn.execute(t.insert().returning(t.c.id, t.c.z), data)
 
+        # without sort_by_parameter_order, RETURNING order is not
+        # guaranteed
         eq_(
-            result.all(),
+            sorted(result.all()),
             [(pk, 5) for pk in range(1 + first_pk, total_rows + first_pk)],
         )
 
