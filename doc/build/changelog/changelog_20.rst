@@ -10,7 +10,126 @@
 
 .. changelog::
     :version: 2.0.59
-    :include_notes_from: unreleased_20
+    :released: December 4, 2026
+
+    .. change::
+        :tags: bug, postgresql
+        :tickets: 13636
+        :versions: 2.1.10
+
+        Fixed issue where the asyncpg dialect raised a plain :class:`.DBAPIError`
+        for most PostgreSQL errors, instead of the :pep:`249` subclass that matches
+        the SQLSTATE class of the error.  Each SQLSTATE class is now mapped to the
+        same exception class used by psycopg; for example, a data exception (class
+        22) raises :class:`.DataError` and a deadlock or serialization failure
+        (class 40) raises :class:`.OperationalError`, and errors that aren't
+        otherwise mapped raise :class:`.DatabaseError`.  As all of these remain
+        subclasses of :class:`.DBAPIError`, code that catches :class:`.DBAPIError`
+        is unaffected; however, asyncpg applications that catch
+        :class:`.OperationalError` or :class:`.DatabaseError` may now receive
+        errors such as deadlocks, serialization failures and statement timeouts
+        within those handlers.  Pull request courtesy Max Azatian.
+
+    .. change::
+        :tags: bug, orm
+        :tickets: 13793
+        :versions: 2.1.10
+
+        Fixed several issues where an ORM-enabled :func:`_dml.update` or
+        :func:`_dml.delete` using ``synchronize_session="evaluate"``, or for SET
+        values also ``"fetch"``, would leave objects in the :class:`_orm.Session`
+        with values that disagreed with the database:
+
+        * SET expressions that read other columns being SET now see the values
+          from before the UPDATE, as is the case in SQL.
+
+        * A SET expression that reads an expired attribute now expires the target
+          attribute, rather than storing an internal placeholder object as its
+          value.
+
+        * An object whose attributes needed by the WHERE criteria are expired is
+          now expired as a whole by UPDATE, as was already the case for DELETE,
+          rather than receiving the new values whether or not its row matched.
+
+        * The Python evaluation of WHERE and SET expressions now follows SQL's
+          handling of NULL for ``AND``, ``IN`` and ``NOT IN``, including NULL
+          values in the list, empty ``IN`` lists and tuples containing NULL.
+
+        * Integer modulus in Python evaluation now takes the sign of the dividend,
+          as in SQL.
+
+    .. change::
+        :tags: bug, engine
+        :tickets: 13805
+        :versions: 2.1.10
+
+        Fixed issue in the event registry where a garbage collection occurring
+        while an event listener was being associated with a target could leave the
+        internal listener bookkeeping in an inconsistent state, causing a
+        ``KeyError`` to be raised within a weakref callback, reported as
+        "Exception ignored while calling weakref callback", when the listener's
+        target was later garbage collected.  The issue could occur intermittently
+        for listeners applied to a :class:`_pool.Pool` that is recreated, such as
+        when :meth:`_engine.Engine.dispose` is called.
+
+        Credit to Tommaso Movis for identifying the issue and fix.
+
+    .. change::
+        :tags: bug, mssql
+        :tickets: 13824
+        :versions: 2.1.10
+
+        Fixed issue where an INSERT on SQL Server that relies upon
+        ``scope_identity()`` or ``@@identity`` to retrieve a newly generated
+        primary key would raise ``TypeError`` if the database returned NULL for
+        this value, such as when all rows are discarded by an index that uses
+        ``IGNORE_DUP_KEY``, or when the table has an ``INSTEAD OF`` trigger.  The
+        value is now returned as ``None``.
+
+        Credit to George Margaritis for identifying the issue and fix.
+
+    .. change::
+        :tags: bug, mysql
+        :tickets: 13827
+        :versions: 2.1.10
+
+        Fixed issue where the "Packet sequence number wrong" error raised by the
+        PyMySQL, aiomysql and asyncmy drivers was not considered to be a
+        disconnect, causing the error to be raised when using
+        :paramref:`_sa.create_engine.pool_pre_ping` rather than the connection
+        being replaced.  This error may occur when the server or a proxy such as
+        MySQL Router sends an error to a connection that is idle in the pool.
+
+    .. change::
+        :tags: bug, sql
+        :tickets: 13830
+        :versions: 2.1.10
+
+        Fixed issue where an identifier such as a label, column or table name, or
+        a string value rendered inline into a statement, that contained the same
+        text as one of the placeholder tokens SQLAlchemy uses internally, such as
+        ``__[POSTCOMPILE_name]`` or ``__[SCHEMA_name]``, would have that text
+        replaced when the statement was executed, breaking the quoting of the
+        identifier or string.  Where such a name or value was taken from untrusted
+        input, SQL could be injected into the statement.  Identifiers and inline
+        literal values that contain the sequence ``__[`` followed by an uppercase
+        word and an underscore are now refused with a :class:`.CompileError`.
+        Values passed as bound parameters, which is the default, are not
+        affected.
+
+    .. change::
+        :tags: bug, sqlite, asyncio
+        :tickets: 13831
+        :versions: 2.1.10
+
+        Fixed issue in the aiosqlite dialect where cancelling a task while it was
+        awaiting the execution of a statement would leave the database file locked
+        after the connection was invalidated, causing commits from other
+        connections to fail with "database is locked" until the abandoned cursor
+        was garbage collected.  This occurs on Python 3.11 and above, where the
+        ``sqlite3`` module no longer finalizes outstanding statements when a
+        connection is closed.  The cursor is now closed when its execution is
+        interrupted in this way.
 
 .. changelog::
     :version: 2.0.58
