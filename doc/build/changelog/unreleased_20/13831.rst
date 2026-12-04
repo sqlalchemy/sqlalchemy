@@ -1,0 +1,13 @@
+.. change::
+    :tags: bug, sqlite, asyncio
+    :tickets: 13831
+    :versions: 2.1.10
+
+    Fixed issue in the aiosqlite dialect where cancelling a task while it was
+    awaiting the execution of a statement would leave the database file locked
+    after the connection was invalidated, causing commits from other
+    connections to fail with "database is locked" until the abandoned cursor
+    was garbage collected.  This occurs on Python 3.11 and above, where the
+    ``sqlite3`` module no longer finalizes outstanding statements when a
+    connection is closed.  The cursor is now closed when its execution is
+    interrupted in this way.
