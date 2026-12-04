@@ -152,12 +152,35 @@ if TYPE_CHECKING:
     from ...pool.base import PoolProxiedConnection
 
 
+def _close_interrupted_cursor(
+    cursor: AsyncAdapt_dbapi_cursor, error: BaseException
+) -> None:
+    # an exit exception such as asyncio.CancelledError invalidates the
+    # connection without the cursor being closed.  sqlite3 as of
+    # Python 3.11 does not finalize a closed connection's statements,
+    # so a cursor left open keeps the database file locked until it's
+    # garbage collected.  close it here; aiosqlite runs the close on
+    # its worker thread after the interrupted statement completes.
+    # see #13831
+    if util.is_exit_exception(error):
+        try:
+            cursor.close()
+        except Exception:
+            pass
+
+
 class AsyncAdapt_aiosqlite_cursor(AsyncAdapt_dbapi_cursor):
     __slots__ = ()
+
+    def _handle_execute_exception(self, error: BaseException) -> None:
+        _close_interrupted_cursor(self, error)
 
 
 class AsyncAdapt_aiosqlite_ss_cursor(AsyncAdapt_dbapi_ss_cursor):
     __slots__ = ()
+
+    def _handle_execute_exception(self, error: BaseException) -> None:
+        _close_interrupted_cursor(self, error)
 
 
 class AsyncAdapt_aiosqlite_connection(

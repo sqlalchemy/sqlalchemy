@@ -254,7 +254,10 @@ class AsyncAdapt_dbapi_cursor:
     ) -> Any:
         try:
             return await_(self._execute_async(operation, parameters))
-        except Exception as error:
+        except BaseException as error:
+            self._handle_execute_exception(error)
+            if not isinstance(error, Exception):
+                raise
             self._adapt_connection._handle_exception(error)
 
     def executemany(
@@ -266,8 +269,23 @@ class AsyncAdapt_dbapi_cursor:
             return await_(
                 self._executemany_async(operation, seq_of_parameters)
             )
-        except Exception as error:
+        except BaseException as error:
+            self._handle_execute_exception(error)
+            if not isinstance(error, Exception):
+                raise
             self._adapt_connection._handle_exception(error)
+
+    def _handle_execute_exception(self, error: BaseException) -> None:
+        """Called with any exception raised by execute() or executemany(),
+        before it's propagated.  No-op by default.
+
+        When the exception is an exit exception such as
+        asyncio.CancelledError, the connection is then invalidated without
+        the cursor being closed; a dialect may implement this method to
+        release resources held by the cursor that invalidating the
+        connection doesn't.
+
+        """
 
     async def _execute_async(
         self, operation: Any, parameters: Optional[_DBAPISingleExecuteParams]
