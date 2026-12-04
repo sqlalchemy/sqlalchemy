@@ -1138,10 +1138,12 @@ The following values for ``synchronize_session`` are supported:
 
     The ``"evaluate"`` strategy should be avoided if an UPDATE operation is
     to run on a :class:`_orm.Session` that has many objects which have
-    been expired, because it will necessarily need to refresh objects in order
-    to test them against the given WHERE criteria, which will emit a SELECT
-    for each one.   In this case, and particularly if the backend supports
-    RETURNING, the ``"fetch"`` strategy should be preferred.
+    been expired.  An object whose attributes needed by the WHERE criteria
+    are expired can't be tested against the criteria without emitting SQL,
+    so instead of being synchronized, the object is expired as a whole, and
+    is then refreshed with a SELECT of its own when next accessed.   In this
+    case, and particularly if the backend supports RETURNING, the
+    ``"fetch"`` strategy should be preferred.
 
 * ``False`` - don't synchronize the session. This option may be useful
   for backends that don't support RETURNING where the ``"evaluate"`` strategy

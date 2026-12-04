@@ -571,7 +571,19 @@ class UpdateDeleteTest(fixtures.MappedTest):
             ),
         ]
 
-        if expire_jane_age:
+        if add_filter_criteria:
+            to_assert.append(
+                # jane's "name" is expired, so the criteria can't be
+                # evaluated for her.  she's expired as a whole, as is
+                # the case for DELETE, #13793
+                CompiledSQL(
+                    "SELECT users.id, users.name, users.age_int "
+                    "FROM users "
+                    "WHERE users.id = :pk_1",
+                    [{"pk_1": 4}],
+                )
+            )
+        elif expire_jane_age:
             to_assert.append(
                 # refresh jane for partial attributes
                 CompiledSQL(
@@ -2741,3 +2753,143 @@ class ExpressionUpdateDeleteTest(fixtures.MappedTest):
         delete_stmt = m1.mock_calls[0][1][0]
 
         eq_(delete_stmt.dialect_kwargs, delete_args)
+
+
+class SynchronizeSessionAgreesWithDatabaseTest(fixtures.MappedTest):
+    """test that objects synchronized after an ORM UPDATE agree with the
+    rows in the database.  #13793
+
+    """
+
+    __sparse_driver_backend__ = True
+
+    @classmethod
+    def define_tables(cls, metadata):
+        Table(
+            "a",
+            metadata,
+            Column("id", Integer, primary_key=True, autoincrement=False),
+            Column("x", Integer),
+            Column("y", Integer),
+            Column("z", Integer, onupdate=10),
+            Column("data", String(10)),
+        )
+
+    @classmethod
+    def setup_classes(cls):
+        class A(cls.Comparable):
+            pass
+
+    @classmethod
+    def setup_mappers(cls):
+        cls.mapper_registry.map_imperatively(cls.classes.A, cls.tables.a)
+
+    @classmethod
+    def insert_data(cls, connection):
+        connection.execute(
+            cls.tables.a.insert(),
+            {"id": 1, "x": 1, "y": 2, "z": 3, "data": "old"},
+        )
+
+    @testing.combinations(
+        "evaluate", "fetch", "auto", argnames="synchronize_session"
+    )
+    @testing.skip_if(
+        ["mysql", "mariadb"],
+        "MySQL evaluates SET expressions left to right against the "
+        "already-updated row",
+    )
+    def test_set_values_read_each_other(self, synchronize_session):
+        """SET expressions all read the row as it was before the UPDATE"""
+
+        A = self.classes.A
+
+        sess = fixture_session()
+        a1 = sess.get(A, 1)
+
+        sess.execute(
+            update(A).values(x=A.y, y=A.x),
+            execution_options={"synchronize_session": synchronize_session},
+        )
+
+        eq_((a1.__dict__["x"], a1.__dict__["y"]), (2, 1))
+        eq_(sess.execute(select(A.x, A.y)).one(), (2, 1))
+
+    @testing.combinations(
+        "evaluate", "fetch", "auto", argnames="synchronize_session"
+    )
+    def test_set_value_reads_onupdate_column(self, synchronize_session):
+        """a SET expression that reads a column with a Python-side onupdate
+        sees the value from before the UPDATE
+
+        """
+
+        A = self.classes.A
+
+        sess = fixture_session()
+        a1 = sess.get(A, 1)
+
+        sess.execute(
+            update(A).values(x=A.z),
+            execution_options={"synchronize_session": synchronize_session},
+        )
+
+        eq_((a1.__dict__["x"], a1.__dict__["z"]), (3, 10))
+        eq_(sess.execute(select(A.x, A.z)).one(), (3, 10))
+
+    @testing.combinations(
+        "evaluate", "fetch", "auto", argnames="synchronize_session"
+    )
+    def test_set_value_reads_expired_attribute(self, synchronize_session):
+        """a SET expression that reads an expired attribute expires the
+        target attribute
+
+        """
+
+        A = self.classes.A
+
+        sess = fixture_session()
+        a1 = sess.get(A, 1)
+        sess.expire(a1, ["y"])
+
+        sess.execute(
+            update(A).values(x=A.y),
+            execution_options={"synchronize_session": synchronize_session},
+        )
+
+        eq_(inspect(a1).expired_attributes, {"x", "y"})
+
+        eq_((a1.x, a1.y), (2, 2))
+        eq_(sess.execute(select(A.x, A.y)).one(), (2, 2))
+
+    @testing.combinations(
+        "evaluate", "fetch", "auto", argnames="synchronize_session"
+    )
+    @testing.variation("row_matches", [True, False])
+    def test_update_where_reads_expired_attribute(
+        self, synchronize_session, row_matches
+    ):
+        """an object whose WHERE criteria can't be evaluated as its
+        attributes are expired is expired, as is the case for DELETE
+
+        """
+
+        A = self.classes.A
+
+        sess = fixture_session()
+        a1 = sess.get(A, 1)
+        sess.expire(a1, ["x"])
+
+        sess.execute(
+            update(A)
+            .where(A.x == (1 if row_matches else 10))
+            .values(data="new"),
+            execution_options={"synchronize_session": synchronize_session},
+        )
+
+        if synchronize_session != "fetch":
+            eq_(inspect(a1).expired, True)
+
+        expected = "new" if row_matches else "old"
+        eq_(a1.data, expected)
+        eq_(sess.scalar(select(A.data)), expected)

@@ -1788,12 +1788,22 @@ class _BulkORMUpdate(_BulkUDCompileState, UpdateDMLState):
             session.identity_map.all_states(),
         )
 
+        to_update = []
+        for obj, state, dict_, is_partially_expired in matched_objects:
+            if is_partially_expired:
+                # the criteria read expired attributes, so it's not known
+                # if the row matched; expire the object, as is the case
+                # for DELETE
+                state._expire(dict_, session.identity_map._modified)
+            else:
+                to_update.append((obj, state, dict_))
+
         cls._apply_update_set_values_to_objects(
             session,
             update_options,
             statement,
             result.context.compiled_parameters[0],
-            [(obj, state, dict_) for obj, state, dict_, _ in matched_objects],
+            to_update,
             result.prefetch_cols(),
             result.postfetch_cols(),
         )
@@ -1909,6 +1919,28 @@ class _BulkORMUpdate(_BulkUDCompileState, UpdateDMLState):
         ]
 
         for obj, state, dict_ in matched_objects:
+            to_evaluate = state.unmodified.intersection(evaluated_keys)
+
+            # evaluate all SET values against the object as it was before
+            # the UPDATE, before any of them are applied, as the database
+            # does; only run eval for attributes that are present.
+            evaluated_values = {
+                key: value_evaluators[key](obj)
+                for key in to_evaluate
+                if key in dict_
+            }
+
+            # a SET value that read an expired attribute can't be known;
+            # expire the target attribute
+            expired_values = {
+                key
+                for key, value in evaluated_values.items()
+                if value is evaluator._EXPIRED_OBJECT
+            }
+            if expired_values:
+                to_evaluate.difference_update(expired_values)
+                for key in expired_values:
+                    del evaluated_values[key]
 
             dict_.update(
                 {
@@ -1917,14 +1949,9 @@ class _BulkORMUpdate(_BulkUDCompileState, UpdateDMLState):
                 }
             )
 
-            state._expire_attributes(state.dict, to_expire)
+            state._expire_attributes(dict_, to_expire.union(expired_values))
 
-            to_evaluate = state.unmodified.intersection(evaluated_keys)
-
-            for key in to_evaluate:
-                if key in dict_:
-                    # only run eval for attributes that are present.
-                    dict_[key] = value_evaluators[key](obj)
+            dict_.update(evaluated_values)
 
             state.manager.dispatch.refresh(state, None, to_evaluate)
 
