@@ -183,7 +183,8 @@ class URL(NamedTuple):
              generation per connect, see :ref:`engines_dynamic_tokens`.
 
         :param host: The name of the host.
-        :param port: The port number.
+        :param port: The port number.  Must be an integer or None, or a
+         string representing an integer.
         :param database: The database name.
         :param query: A dictionary of string keys to string values to be passed
           to the dialect and/or the DBAPI upon connect.   To specify non-string
@@ -219,10 +220,14 @@ class URL(NamedTuple):
     def _assert_port(cls, port: Optional[int]) -> Optional[int]:
         if port is None:
             return None
+        if isinstance(port, bool) or not isinstance(port, (int, str)):
+            raise TypeError("Port argument must be an integer or None")
         try:
             return int(port)
-        except TypeError:
-            raise TypeError("Port argument must be an integer or None")
+        except (TypeError, ValueError):
+            raise TypeError(
+                "Port argument must be an integer or None"
+            ) from None
 
     @classmethod
     def _assert_str(cls, v: str, paramname: str) -> str:

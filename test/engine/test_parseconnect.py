@@ -510,6 +510,73 @@ class URLTest(fixtures.TestBase):
             TypeError, "drivername must be a string", url.URL.create, value
         )
 
+    @testing.combinations("abc", "", 3.7, 3.0, True, argnames="value")
+    def test_port_not_int(self, value):
+        """test #13832
+
+        the port argument must be an integer or None.  other types should
+        raise TypeError rather than leaking a bare ValueError or being
+        silently truncated to an integer.
+
+        """
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            url.URL.create,
+            "somedriver",
+            port=value,
+        )
+
+    def test_port_not_int_set(self):
+        """test #13832
+
+        the port argument is validated by URL.set() as well.
+
+        """
+        u1 = url.URL.create("somedriver", port=5432)
+
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            u1.set,
+            port="abc",
+        )
+
+    def test_port_int(self):
+        u1 = url.URL.create("somedriver", port=5432)
+        eq_(u1.port, 5432)
+
+        u2 = url.URL.create("somedriver", port=None)
+        is_(u2.port, None)
+
+    @testing.combinations(
+        ("5432", 5432), ("0", 0), (" 5432 ", 5432), argnames="value,expected"
+    )
+    def test_port_str(self, value, expected):
+        """test #13832
+
+        a port given as a string which represents an integer is accepted
+        and converted to an integer, since environment variables and
+        configuration files commonly supply ports as strings.
+
+        """
+        u1 = url.URL.create("postgresql", port=value)
+        eq_(u1.port, expected)
+        is_(type(u1.port), int)
+
+    def test_port_empty_in_url_string(self):
+        """test #13832
+
+        an empty port in a URL string is not a valid port.
+
+        """
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            url.make_url,
+            "postgresql://host:/db",
+        )
+
     @testing.combinations(
         "username",
         "host",
