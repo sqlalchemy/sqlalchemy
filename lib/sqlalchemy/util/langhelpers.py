@@ -1213,7 +1213,9 @@ def as_interface(obj, cls=None, methods=None, required=None):
       Optional, a sequence of mandatory implementations. If omitted, an
       ``obj`` that provides at least one interface method is considered
       sufficient.  As a convenience, required may be a type, in which case
-      all public methods of the type are required.
+      all public methods of the type are required.  A single string is
+      interpreted as one method name rather than as a sequence of
+      individual characters.
 
     """
     if not cls and not methods:
@@ -1232,6 +1234,8 @@ def as_interface(obj, cls=None, methods=None, required=None):
         required = set()
         complies = operator.gt
     else:
+        if isinstance(required, str):
+            required = (required,)
         required = set(required)
 
     if complies(implemented.intersection(interface), required):

@@ -3316,6 +3316,10 @@ class AsInterfaceTest(fixtures.TestBase):
         def bar(self):
             pass
 
+    class OnlyFoo:
+        def foo(self):
+            pass
+
     class Object:
         pass
 
@@ -3423,6 +3427,62 @@ class AsInterfaceTest(fixtures.TestBase):
         )
         obj = {"foo": 123}
         assert_raises(TypeError, util.as_interface, obj, cls=self.Something)
+
+    def test_required_as_string(self):
+        """test #13833
+
+        a string passed for ``required`` is interpreted as a single method
+        name, not as a sequence of individual characters.
+
+        """
+        obj = self.OnlyFoo()
+
+        eq_(obj, util.as_interface(obj, cls=self.Something, required="foo"))
+        eq_(
+            obj,
+            util.as_interface(obj, cls=self.Something, required=["foo"]),
+        )
+
+        partial = self.Partial()
+
+        assert_raises(
+            TypeError,
+            util.as_interface,
+            partial,
+            cls=self.Something,
+            required="foo",
+        )
+        assert_raises(
+            TypeError,
+            util.as_interface,
+            partial,
+            cls=self.Something,
+            required=["foo"],
+        )
+
+        def fn():
+            return 123
+
+        d = {"foo": fn}
+
+        eq_(
+            util.as_interface(d, cls=self.Something, required="foo").foo(),
+            util.as_interface(d, cls=self.Something, required=["foo"]).foo(),
+        )
+        assert_raises(
+            TypeError,
+            util.as_interface,
+            d,
+            cls=self.Something,
+            required="bar",
+        )
+        assert_raises(
+            TypeError,
+            util.as_interface,
+            d,
+            cls=self.Something,
+            required=["bar"],
+        )
 
 
 class TestClassHierarchy(fixtures.TestBase):
