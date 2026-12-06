@@ -219,10 +219,9 @@ class URL(NamedTuple):
     def _assert_port(cls, port: Optional[int]) -> Optional[int]:
         if port is None:
             return None
-        try:
+        if isinstance(port, int):
             return int(port)
-        except TypeError:
-            raise TypeError("Port argument must be an integer or None")
+        raise TypeError("Port argument must be an integer or None")
 
     @classmethod
     def _assert_str(cls, v: str, paramname: str) -> str:

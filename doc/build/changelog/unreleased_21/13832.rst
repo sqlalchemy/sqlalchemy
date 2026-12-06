@@ -1,0 +1,9 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13832
+
+    Fixed issue where :meth:`_engine.URL.create` and
+    :meth:`_engine.URL.set` would raise ``ValueError`` for a non-numeric
+    port, leaking the message from ``int()``, and would silently truncate
+    a float such as ``3.7`` to ``3``.  A port that is not an integer or
+    ``None`` now raises ``TypeError``.

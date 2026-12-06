@@ -504,6 +504,49 @@ class URLTest(fixtures.TestBase):
         u1 = url.URL.create("drivername", **{argname: None})
         is_(getattr(u1, argname), None)
 
+    def test_port_int_ok(self):
+        u1 = url.URL.create("drivername", port=5432)
+        eq_(u1.port, 5432)
+
+    def test_port_none_ok(self):
+        u1 = url.URL.create("drivername", port=None)
+        is_(u1.port, None)
+
+    @testing.combinations(
+        ("abc",),
+        ("",),
+        ("5432",),
+        (3.7,),
+        (3.0,),
+        argnames="value",
+    )
+    def test_port_must_be_int_or_none(self, value):
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            url.URL.create,
+            "somedriver",
+            port=value,
+        )
+
+    @testing.combinations(("abc",), (3.7,), argnames="value")
+    def test_port_set_must_be_int_or_none(self, value):
+        u1 = url.URL.create("somedriver")
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            u1.set,
+            port=value,
+        )
+
+    def test_empty_port_in_url_string(self):
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            url.make_url,
+            "somedriver://host:/db",
+        )
+
     @testing.combinations((35.8), (True,), (None,), argnames="value")
     def test_only_str_drivername_no_none(self, value):
         assert_raises_message(
