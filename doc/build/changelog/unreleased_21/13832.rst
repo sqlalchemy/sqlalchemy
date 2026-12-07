@@ -1,0 +1,7 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13832
+
+    The :meth:`_engine.URL.create` method now rejects non-integer port values
+    instead of coercing them, and invalid ports in URL strings raise an
+    :class:`_exc.ArgumentError`.
