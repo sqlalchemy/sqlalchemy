@@ -1,0 +1,15 @@
+.. change::
+    :tags: deprecations, orm
+    :tickets: 13803
+
+    Added a deprecation warning which is emitted when the
+    :func:`_orm.subqueryload` loader strategy invokes the
+    :meth:`_orm.QueryEvents.before_compile` event.  subqueryload builds legacy
+    :class:`_orm.Query` objects internally, so its related-row statements still
+    trigger ``before_compile`` listeners even when the statement being executed
+    is a 2.0-style ``select()``.  In SQLAlchemy 2.2, subqueryload will no longer
+    use :class:`_orm.Query` internally and the event will no longer be invoked
+    for those statements, meaning criteria or options added by a
+    ``before_compile`` listener to subqueryload's statements will no longer be
+    applied.  Apply such criteria to the outer statement, or use
+    :func:`_orm.selectinload` instead.

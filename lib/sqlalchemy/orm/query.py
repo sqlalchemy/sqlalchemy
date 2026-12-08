@@ -578,6 +578,17 @@ class Query(
         # only to ORM query and occurs at this spot that is now more
         # or less an artificial spot
         if self.dispatch.before_compile:
+            if self.__dict__.get("_from_subqueryload"):
+                warn_deprecated(
+                    "The subqueryload() loader strategy is invoking the "
+                    "QueryEvents.before_compile event for its internal "
+                    "statements.  This will no longer happen in "
+                    "SQLAlchemy 2.2, at which point criteria or options "
+                    "added by a before_compile listener to those "
+                    "statements will no longer be applied; apply them to "
+                    "the outer statement, or use selectinload() instead.",
+                    "2.1",
+                )
             for fn in self.dispatch.before_compile:
                 new_query = fn(self)
                 if new_query is not None and new_query is not self:

@@ -1600,6 +1600,9 @@ class _SubqueryLoader(_PostLoader):
         q2 = query.Query.__new__(query.Query)
         q2.__dict__.update(q.__dict__)
         q = q2
+        # used by Query._statement_20() to warn about the before_compile()
+        # event being invoked for subqueryload's internal statements
+        q._from_subqueryload = True
 
         # set the query's "FROM" list explicitly to what the
         # FROM list would be in any case, as we will be limiting
@@ -1993,6 +1996,9 @@ class _SubqueryLoader(_PostLoader):
         # strength enough for all contingencies...but very close)
 
         q = query.Query(effective_entity)
+        # used by Query._statement_20() to warn about the before_compile()
+        # event being invoked for subqueryload's internal statements
+        q._from_subqueryload = True
 
         q._execution_options = context.query._execution_options.merge_with(
             context.execution_options,

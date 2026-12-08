@@ -1,3 +1,4 @@
+import warnings
 from unittest.mock import call
 from unittest.mock import Mock
 
@@ -35,7 +36,9 @@ from sqlalchemy.orm import joinedload
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import mapped_column
 from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Query
 from sqlalchemy.orm import scoped_session
+from sqlalchemy.orm import selectinload
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm import strategies
@@ -2525,3 +2528,70 @@ class ManyToOneTest(_fixtures.FixtureTest):
         session.expunge_all()
         assert session.get(Address, a1.id).user is None
         assert session.get(User, u1.id).addresses == []
+
+
+class SubqueryloadBeforeCompileTest(_fixtures.FixtureTest):
+    run_setup_mappers = "once"
+    run_inserts = "once"
+    run_deletes = None
+
+    @classmethod
+    def setup_mappers(cls):
+        cls._setup_stock_mapping()
+
+    def _run_with_listener(self, stmt):
+        calls = []
+
+        def listener(query):
+            calls.append(query)
+            return query
+
+        event.listen(Query, "before_compile", listener, retval=True)
+        try:
+            with fixture_session() as sess:
+                result = sess.execute(stmt).unique().all()
+        finally:
+            event.remove(Query, "before_compile", listener)
+
+        return calls, result
+
+    def test_subqueryload_warns_when_before_compile_listener_present(
+        self,
+    ):
+        User = self.classes.User
+
+        stmt = select(User).options(subqueryload(User.addresses))
+
+        with testing.expect_deprecated(
+            r"The subqueryload\(\) loader strategy is invoking the "
+            r"QueryEvents.before_compile event"
+        ):
+            calls, result = self._run_with_listener(stmt)
+
+        assert calls
+        eq_(len(result), 4)
+
+    def test_subqueryload_does_not_warn_without_listener(self):
+        User = self.classes.User
+
+        with fixture_session() as sess:
+            result = (
+                sess.execute(
+                    select(User).options(subqueryload(User.addresses))
+                )
+                .unique()
+                .all()
+            )
+
+        eq_(len(result), 4)
+
+    def test_selectinload_does_not_warn(self):
+        User = self.classes.User
+
+        stmt = select(User).options(selectinload(User.addresses))
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            self._run_with_listener(stmt)
+
+        assert not [w for w in caught if "subqueryload()" in str(w.message)]
