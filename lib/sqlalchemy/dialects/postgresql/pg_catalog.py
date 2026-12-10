@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from .array import ARRAY
 from .types import OID
 from .types import REGCLASS
+from ... import cast
 from ... import Column
 from ... import func
 from ... import MetaData
@@ -43,6 +44,22 @@ class NAME(TypeDecorator[str]):
 class PG_NODE_TREE(TypeDecorator[str]):
     impl = Text(collation="C")
     cache_ok = True
+
+
+class PG_INTERNAL_CHAR(TypeDecorator[str]):
+    """The PostgreSQL internal ``"char"`` type.
+
+    Unlike ``CHAR``, this type can hold a null byte, which some drivers return
+    as a Python string rather than as an empty value. Casting it to ``TEXT``
+    makes the value consistent across drivers.
+
+    """
+
+    impl = CHAR
+    cache_ok = True
+
+    def column_expression(self, colexpr):
+        return cast(colexpr, Text)
 
 
 class INT2VECTOR(TypeDecorator[Sequence[int]]):
@@ -213,7 +230,7 @@ pg_attribute = Table(
     Column("atthasdef", Boolean),
     Column("atthasmissing", Boolean, info={"server_version": (11,)}),
     Column("attidentity", CHAR, info={"server_version": (10,)}),
-    Column("attgenerated", CHAR, info={"server_version": (12,)}),
+    Column("attgenerated", PG_INTERNAL_CHAR, info={"server_version": (12,)}),
     Column("attisdropped", Boolean),
     Column("attislocal", Boolean),
     Column("attinhcount", Integer),
