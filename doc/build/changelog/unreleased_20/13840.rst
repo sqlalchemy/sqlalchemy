@@ -1,0 +1,38 @@
+.. change::
+    :tags: bug, sql
+    :tickets: 13840
+    :versions: 2.1.11
+
+    Fixed issue where :attr:`.CursorResult.inserted_primary_key_rows` and
+    :attr:`.CursorResult.inserted_primary_key` would report incorrect primary
+    key values for an "upsert" statement that uses
+    :meth:`.UpdateBase.return_defaults` with primary key values passed as
+    parameters, such as one using
+    :meth:`_postgresql.Insert.on_conflict_do_nothing`,
+    :meth:`_postgresql.Insert.on_conflict_do_update` or
+    :meth:`_mysql.Insert.on_duplicate_key_update`, where rows may be skipped
+    or may already exist with a different primary key.  All primary key
+    columns are now included in the RETURNING clause for these statements,
+    and are also present in :attr:`.CursorResult.returned_defaults_rows`,
+    following the other columns.  Additionally, when an INSERT using
+    :paramref:`.UpdateBase.return_defaults.sort_by_parameter_order` skips rows
+    by other means, such as a prefix like ``OR IGNORE``, accessing
+    :attr:`.CursorResult.inserted_primary_key_rows` now raises
+    :class:`.InvalidRequestError` rather than reporting primary key values
+    that don't match the inserted rows.
+
+.. change::
+    :tags: bug, sql
+    :tickets: 13846
+    :versions: 2.1.11
+
+    Hardened :attr:`.CursorResult.inserted_primary_key_rows` for an INSERT
+    that uses :meth:`.UpdateBase.return_defaults` with the
+    :ref:`engine_insertmanyvalues` feature without
+    :paramref:`.UpdateBase.return_defaults.sort_by_parameter_order`, which
+    matched primary key values from the parameters to RETURNING rows by
+    position.  While no currently supported database is known to return these
+    rows in a different order than the parameters, this order isn't
+    guaranteed.  All primary key columns are now included in the RETURNING
+    clause for these statements, so that primary key values are taken from the
+    returned rows alone.

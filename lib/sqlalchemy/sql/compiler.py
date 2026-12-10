@@ -2459,13 +2459,51 @@ class SQLCompiler(Compiled):
 
         row_fn = result.result_tuple([col.key for col in table.primary_key])
 
-        def get(row, parameters):
-            return row_fn(
-                getter(row) if use_row else getter(parameters)
-                for getter, use_row in getters
-            )
+        if all(use_row for _, use_row in getters):
+            # every primary key column is in RETURNING; the primary key
+            # comes from the rows alone.  the rows aren't lined up with
+            # the parameter sets here, as an "upsert" returns no row for a
+            # parameter set that was skipped, and "insertmanyvalues" may
+            # return rows in any order.  see #13840, #13846
+            def get_from_rows(rows, compiled_parameters):
+                return [
+                    row_fn(getter(row) for getter, _ in getters)
+                    for row in rows
+                ]
 
-        return get
+            return get_from_rows
+
+        # some primary key columns come from the parameters, so each row must
+        # line up with its parameter set.  crud.py only leaves primary key
+        # columns out of RETURNING when the rows are known to be in parameter
+        # order: a single row, "insertmanyvalues" with
+        # sort_by_parameter_order, or a driver-level executemany() that
+        # returns rows per parameter set, such as Oracle's.
+        imv = self._insertmanyvalues
+        assert imv is None or imv.sort_by_parameter_order
+
+        def get_from_rows_and_parameters(rows, compiled_parameters):
+            # if the counts differ, such as for a sorted INSERT that skips
+            # rows via a prefix like "OR IGNORE", there's no way to know
+            # which parameter set goes with which row
+            if len(rows) != len(compiled_parameters):
+                raise exc.InvalidRequestError(
+                    "Can't determine inserted primary key values; the "
+                    f"statement returned {len(rows)} row(s) from RETURNING "
+                    f"for {len(compiled_parameters)} parameter set(s), so "
+                    "rows can't be matched to the parameters that supply "
+                    "primary key values.  Use returning() with the primary "
+                    "key columns to fetch them directly."
+                )
+            return [
+                row_fn(
+                    getter(row) if use_row else getter(parameters)
+                    for getter, use_row in getters
+                )
+                for row, parameters in zip(rows, compiled_parameters)
+            ]
+
+        return get_from_rows_and_parameters
 
     def default_from(self) -> str:
         """Called when a SELECT statement has no froms, and no FROM clause is

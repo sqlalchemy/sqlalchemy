@@ -550,8 +550,8 @@ class UpdateBase(
         inserted primary key values as well as newly inserted server generated
         values for each row inserted. The
         :attr:`.CursorResult.inserted_primary_key` and
-        :attr:`.CursorResult.returned_defaults` attributes will also continue
-        to be populated with the first row of these two collections.
+        :attr:`.CursorResult.returned_defaults` attributes are not available
+        for such a statement and will raise an error if accessed.
 
         If the backend does not support RETURNING or the :class:`.Table` in use
         has disabled :paramref:`.Table.implicit_returning`, then no RETURNING
@@ -565,6 +565,12 @@ class UpdateBase(
             result = connection.execute(stmt)
 
             server_created_at = result.returned_defaults["created_at"]
+
+        Columns in :attr:`.CursorResult.returned_defaults` and
+        :attr:`.CursorResult.returned_defaults_rows` should be accessed by
+        name as above, and not by position. The specific columns present as
+        well as their order are not guaranteed, and may include primary key
+        columns in addition to those which have server-generated values.
 
         When used against an UPDATE statement
         :meth:`.UpdateBase.return_defaults` instead looks for columns that

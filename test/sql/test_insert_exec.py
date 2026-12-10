@@ -2297,17 +2297,27 @@ class IMVSentinelTest(fixtures.TestBase):
                 ),
             )
         elif return_type.return_defaults:
-            eq_(r.keys(), ["has_server_default"])
-            eq_(r.inserted_primary_key_rows, [(uuids[i],) for i in range(5)])
+            if (
+                testing.db.dialect.use_insertmanyvalues
+                and not sort_by_parameter_order
+            ):
+                # unsorted insertmanyvalues gets primary keys from the
+                # rows.  see #13846
+                eq_(r.keys(), ["has_server_default", "id"])
+                expected_defaults = [
+                    ("some_server_default", uuids[i]) for i in range(5)
+                ]
+            else:
+                eq_(r.keys(), ["has_server_default"])
+                expected_defaults = [("some_server_default",)] * 5
+
             eq_(
-                r.returned_defaults_rows,
-                [
-                    ("some_server_default",),
-                    ("some_server_default",),
-                    ("some_server_default",),
-                    ("some_server_default",),
-                    ("some_server_default",),
-                ],
+                collection_cls(r.inserted_primary_key_rows),
+                collection_cls([(uuids[i],) for i in range(5)]),
+            )
+            eq_(
+                collection_cls(r.returned_defaults_rows),
+                collection_cls(expected_defaults),
             )
             eq_(r.all(), [])
         else:
@@ -2630,6 +2640,146 @@ class IMVSentinelTest(fixtures.TestBase):
                     ),
                     [{"data": f"d{i}"} for i in range(10)],
                 )
+
+    @testing.variation(
+        "pk",
+        [
+            "explicit",
+            "client_default",
+            ("server_generated", testing.requires.identity_columns),
+        ],
+    )
+    def test_return_defaults_composite_pk(
+        self,
+        metadata,
+        connection,
+        sort_by_parameter_order,
+        randomize_returning,
+        pk,
+    ):
+        """test #13846; primary keys in inserted_primary_key_rows are those
+        of the returned rows, when some or all of the primary key is also
+        present in the parameters"""
+
+        if pk.server_generated:
+            id_args, id_kw = [Identity()], {}
+        elif pk.client_default:
+            counter = itertools.count(1)
+            id_args, id_kw = [], {"default": lambda: next(counter)}
+        elif pk.explicit:
+            id_args, id_kw = [], {}
+        else:
+            pk.fail()
+
+        t1 = Table(
+            "data",
+            metadata,
+            Column(
+                "id",
+                Integer,
+                *id_args,
+                primary_key=True,
+                autoincrement=bool(pk.server_generated),
+                **id_kw,
+            ),
+            Column(
+                "tenant_id", Integer, primary_key=True, autoincrement=False
+            ),
+            Column("data", String(50)),
+        )
+        metadata.create_all(connection)
+
+        fixtures.insertmanyvalues_fixture(
+            connection,
+            randomize_rows=bool(randomize_returning),
+            warn_on_downgraded=False,
+        )
+
+        if pk.explicit:
+            data = [
+                {"id": i, "tenant_id": i * 10, "data": f"d{i}"}
+                for i in range(1, 11)
+            ]
+        else:
+            data = [
+                {"tenant_id": i * 10, "data": f"d{i}"} for i in range(1, 11)
+            ]
+
+        result = connection.execute(
+            t1.insert().return_defaults(
+                supplemental_cols=[t1.c.data],
+                sort_by_parameter_order=bool(sort_by_parameter_order),
+            ),
+            data,
+        )
+
+        # each primary key belongs to the row at the same position
+        returned = [
+            (*pk_row, row.data)
+            for pk_row, row in zip(
+                result.inserted_primary_key_rows,
+                result.returned_defaults_rows,
+            )
+        ]
+        inserted = connection.execute(
+            select(t1.c.id, t1.c.tenant_id, t1.c.data).order_by(t1.c.tenant_id)
+        ).all()
+
+        if sort_by_parameter_order:
+            eq_(returned, inserted)
+        else:
+            eq_(sorted(returned), sorted(inserted))
+
+    @testing.variation("disable_type", ["table", "inline"])
+    def test_return_defaults_implicit_returning_disabled(
+        self,
+        metadata,
+        connection,
+        sort_by_parameter_order,
+        randomize_returning,
+        disable_type,
+    ):
+        """test #13846; supplemental columns use RETURNING even when implicit
+        returning is otherwise disabled, so primary keys come from the rows
+        in this case as well"""
+
+        t1 = Table(
+            "data",
+            metadata,
+            Column("id", Integer, primary_key=True, autoincrement=False),
+            Column("data", String(50)),
+            implicit_returning=not disable_type.table,
+        )
+        metadata.create_all(connection)
+
+        fixtures.insertmanyvalues_fixture(
+            connection,
+            randomize_rows=bool(randomize_returning),
+            warn_on_downgraded=False,
+        )
+
+        stmt = t1.insert()
+        if disable_type.inline:
+            stmt = stmt.inline()
+
+        result = connection.execute(
+            stmt.return_defaults(
+                supplemental_cols=[t1.c.data],
+                sort_by_parameter_order=bool(sort_by_parameter_order),
+            ),
+            [{"id": i, "data": f"d{i}"} for i in range(1, 11)],
+        )
+
+        eq_(
+            sorted(
+                (pk_row.id, row.data)
+                for pk_row, row in zip(
+                    result.inserted_primary_key_rows,
+                    result.returned_defaults_rows,
+                )
+            ),
+            [(i, f"d{i}") for i in range(1, 11)],
+        )
 
     @testing.variation("add_sentinel_flag_to_col", [True, False])
     @testing.variation(
