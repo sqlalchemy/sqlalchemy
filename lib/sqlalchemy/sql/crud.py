@@ -758,6 +758,30 @@ def _scan_cols(
     else:
         supplemental_returning = set()
 
+    # when the rows coming back from RETURNING don't line up with the
+    # parameter sets, fetch every primary key column from RETURNING, whether
+    # its value is given as a parameter, generated client side, or generated
+    # server side, so that primary keys come from the rows alone.  this
+    # applies to:
+    #
+    # * an "upsert" such as ON CONFLICT, as rows that were skipped return
+    #   nothing and rows that were updated return the existing primary key.
+    #   see #13840
+    # * "insertmanyvalues" without sort_by_parameter_order, as the database
+    #   may return the rows of a batch in any order.  see #13846
+    #
+    # supplemental columns render RETURNING even if implicit_returning is
+    # False, i.e. for Table.implicit_returning=False or Insert.inline()
+    return_all_pks = (
+        isinsert
+        and (implicit_returning or supplemental_returning)
+        and stmt._return_defaults
+        and (
+            stmt._post_values_clause is not None
+            or (use_insertmanyvalues and not stmt._sort_by_parameter_order)
+        )
+    )
+
     compiler_implicit_returning = compiler.implicit_returning
 
     # TODO - see TODO(return_defaults_columns) below
@@ -882,6 +906,18 @@ def _scan_cols(
             for c in stmt._supplemental_returning
             if c in remaining_supplemental
         )
+
+    if return_all_pks:
+        # these go last, so that the position of other columns in
+        # returned_defaults / returned_defaults_rows isn't affected
+        compiler_implicit_returning.extend(
+            c
+            for c in stmt.table.primary_key
+            if c not in compiler_implicit_returning
+        )
+        # lastrowid may have been selected if implicit_returning is False;
+        # it's not needed, and isn't accurate for an "upsert"
+        compiler.postfetch_lastrowid = False
 
     # TODO(return_defaults_columns): there can still be more columns in
     # _return_defaults_columns in the case that they are from something like an

@@ -4401,6 +4401,78 @@ class InsertOnConflictTest(
                 literal_binds=True,
             )
 
+    @testing.variation("upsert", ["do_update", "do_nothing", "none"])
+    @testing.variation("return_defaults", ["plain", "supplemental", "none"])
+    @testing.variation("execution", ["single", "executemany", "sorted"])
+    def test_return_defaults_pk(self, upsert, return_defaults, execution):
+        """test #13840, #13846.
+
+        with return_defaults() and either an upsert, or an executemany that
+        doesn't use sort_by_parameter_order, every primary key column is
+        fetched from RETURNING following the other columns, whether it's
+        given as a parameter or generated client side; other statements are
+        unchanged.
+
+        """
+        t = Table(
+            "t",
+            MetaData(),
+            Column("id", Integer, primary_key=True, autoincrement=False),
+            Column("id2", Integer, primary_key=True, default=lambda: 5),
+            Column("data", String(20)),
+            Column("x", Integer, server_default="5"),
+        )
+
+        stmt = insert(t)
+        if upsert.do_update:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["data"], set_={"x": stmt.excluded.x}
+            )
+            upsert_sql = " ON CONFLICT (data) DO UPDATE SET x = excluded.x"
+        elif upsert.do_nothing:
+            stmt = stmt.on_conflict_do_nothing(index_elements=["data"])
+            upsert_sql = " ON CONFLICT (data) DO NOTHING"
+        elif upsert.none:
+            upsert_sql = ""
+        else:
+            upsert.fail()
+
+        if not upsert.none or execution.executemany:
+            pk_returning = ", t.id, t.id2"
+        else:
+            pk_returning = ""
+
+        # sort_by_parameter_order adds the primary key as sentinel columns,
+        # which are separate from those returned to the user
+        if not execution.sorted:
+            sentinels = ""
+        elif upsert.none:
+            sentinels = ", t.id, t.id2"
+        else:
+            sentinels = ", t.id AS id__1, t.id2 AS id2__1"
+
+        kw = {"sort_by_parameter_order": bool(execution.sorted)}
+
+        if return_defaults.plain:
+            stmt = stmt.return_defaults(**kw)
+            returning_sql = f" RETURNING t.x{pk_returning}{sentinels}"
+        elif return_defaults.supplemental:
+            stmt = stmt.return_defaults(supplemental_cols=[t.c.data], **kw)
+            returning_sql = f" RETURNING t.data, t.x{pk_returning}{sentinels}"
+        elif return_defaults.none:
+            returning_sql = ""
+        else:
+            return_defaults.fail()
+
+        self.assert_compile(
+            stmt,
+            "INSERT INTO t (id, id2, data) VALUES "
+            "(%(id)s::INTEGER, %(id2)s::INTEGER, %(data)s::VARCHAR)"
+            f"{upsert_sql}{returning_sql}",
+            params={"id": 1, "data": "d"},
+            for_executemany=not execution.single,
+        )
+
 
 class DistinctOnTest(
     fixtures.MappedTest,

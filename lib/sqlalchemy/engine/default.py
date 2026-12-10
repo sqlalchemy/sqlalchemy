@@ -2201,7 +2201,11 @@ class DefaultExecutionContext(ExecutionContext):
                     ),
                 )
 
-            if compiled.postfetch_lastrowid:
+            # lastrowid is only meaningful for a single row.  for an
+            # executemany with RETURNING, the rows are used instead
+            if compiled.postfetch_lastrowid and not (
+                self._is_implicit_returning and compiled.for_executemany
+            ):
                 self.inserted_primary_key_rows = (
                     self._setup_ins_pk_from_lastrowid()
                 )
@@ -2239,9 +2243,8 @@ class DefaultExecutionContext(ExecutionContext):
 
                 self.returned_default_rows = rows
 
-                self.inserted_primary_key_rows = (
-                    self._setup_ins_pk_from_implicit_returning(result, rows)
-                )
+                # inserted_primary_key_rows is derived from these rows when
+                # accessed; see that accessor
 
                 # test that it has a cursor metadata that is accurate. the
                 # first row will have been fetched and current assumptions
@@ -2288,6 +2291,15 @@ class DefaultExecutionContext(ExecutionContext):
 
     @util.memoized_property
     def inserted_primary_key_rows(self):
+        if self.isinsert and self._is_implicit_returning:
+            # derive primary keys from the RETURNING rows.  done on access
+            # and not up front, as this raises when the rows can't be
+            # matched to the parameter sets, which should not interfere
+            # with a statement that doesn't make use of primary keys.
+            return self._setup_ins_pk_from_implicit_returning(
+                self.returned_default_rows
+            )
+
         # if no specific "get primary key" strategy was set up
         # during execution, return a "default" primary key based
         # on what's in the compiled_parameters and nothing else.
@@ -2306,18 +2318,15 @@ class DefaultExecutionContext(ExecutionContext):
         )._inserted_primary_key_from_lastrowid_getter
         return [getter(None, param) for param in self.compiled_parameters]
 
-    def _setup_ins_pk_from_implicit_returning(self, result, rows):
+    def _setup_ins_pk_from_implicit_returning(self, rows):
         if not rows:
             return []
 
         getter = cast(
             SQLCompiler, self.compiled
         )._inserted_primary_key_from_returning_getter
-        compiled_params = self.compiled_parameters
 
-        return [
-            getter(row, param) for row, param in zip(rows, compiled_params)
-        ]
+        return getter(rows, self.compiled_parameters)
 
     def lastrow_has_defaults(self) -> bool:
         return (self.isinsert or self.isupdate) and bool(
