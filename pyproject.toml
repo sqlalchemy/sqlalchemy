@@ -298,6 +298,7 @@ markers = [
     "backend: tests that should run on all backends; typically dialect-sensitive",
     "sparse_backend: tests that should run on just one backend for each kind of db",
     "sparse_driver_backend: tests that should run on just one kind of driver for each kind of db",
+    "backend_per_driver: tests that should run on all backends, and also with each driver against each database",
     "gc_intensive: needs extremely predictable GC behavior",
 ]
 

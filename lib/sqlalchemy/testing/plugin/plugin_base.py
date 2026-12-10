@@ -117,7 +117,8 @@ def setup_options(make_option):
         action="callback",
         zeroarg_callback=_set_tag_include("backend"),
         help=(
-            "Run only tests marked with __backend__ or __sparse_backend__; "
+            "Run only tests marked with __backend__, __sparse_backend__, "
+            "__sparse_driver_backend__ or __backend_per_driver__; "
             "this is now equivalent to the pytest -m backend mark expression"
         ),
     )
@@ -459,6 +460,9 @@ def _engine_uri(options, file_config):
                 )
 
     expanded_urls = list(provision.generate_db_urls(db_urls, extra_drivers))
+    per_driver_urls = list(
+        provision.generate_per_driver_db_urls(db_urls, extra_drivers)
+    )
 
     for db_url in expanded_urls:
         log.info("Adding database URL: %s", db_url)
@@ -468,6 +472,14 @@ def _engine_uri(options, file_config):
         )
         if not config._current:
             cfg.set_as_current(cfg, testing)
+
+    for db_url in per_driver_urls:
+        log.info("Adding per-driver database URL: %s", db_url)
+
+        cfg = provision.setup_config(
+            db_url, options, file_config, provision.FOLLOWER_IDENT
+        )
+        cfg.per_driver_only = True
 
 
 @post
@@ -502,7 +514,9 @@ def _prep_testing_database(options, file_config):
         from sqlalchemy.testing import provision
 
         for cfg in config.Config.all_configs():
-            provision.drop_all_schema_objects(cfg, cfg.db)
+            # a per-driver config shares its database with a regular one
+            if not cfg.per_driver_only:
+                provision.drop_all_schema_objects(cfg, cfg.db)
 
 
 @post
@@ -547,11 +561,16 @@ def generate_sub_tests(cls, module, markers):
         "backend" in markers
         or "sparse_backend" in markers
         or "sparse_driver_backend" in markers
+        or "backend_per_driver" in markers
     ):
         sparse = "sparse_backend" in markers
         sparse_driver = "sparse_driver_backend" in markers
+        per_driver = "backend_per_driver" in markers
         for cfg in _possible_configs_for_cls(
-            cls, sparse=sparse, sparse_driver=sparse_driver
+            cls,
+            sparse=sparse,
+            sparse_driver=sparse_driver,
+            per_driver=per_driver,
         ):
             orig_name = cls.__name__
 
@@ -637,9 +656,15 @@ def after_test_fixtures(test):
 
 
 def _possible_configs_for_cls(
-    cls, reasons=None, sparse=False, sparse_driver=False
+    cls, reasons=None, sparse=False, sparse_driver=False, per_driver=False
 ):
     all_configs = set(config.Config.all_configs())
+
+    # configs that exist only to run each driver against each database are
+    # used only for tests marked backend_per_driver, or for the per-config
+    # subclass generated for such a test
+    if not per_driver and not getattr(cls, "__only_on_config__", None):
+        all_configs = {cfg for cfg in all_configs if not cfg.per_driver_only}
 
     if cls.__unsupported_on__:
         spec = exclusions.db_spec(*cls.__unsupported_on__)

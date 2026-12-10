@@ -144,6 +144,10 @@ def generate_db_urls(db_urls, extra_drivers):
     for a driver that is both coming from --dburi as well as --dbdrivers,
     we want to keep it in that dburi.
 
+    The URL used for a driver that is only in --dbdrivers is the first one
+    for which :func:`.prefer_url_for_driver` returns True, else the first
+    one for which :func:`.generate_driver_url` returns a URL at all.
+
     Driver specific query options can be specified by added them to the
     driver name. For example, to a sample option the asyncpg:
 
@@ -152,8 +156,88 @@ def generate_db_urls(db_urls, extra_drivers):
         --dburi postgresql://db1  \
         --dbdriver=asyncpg?some_option=a_value
 
+    .. seealso::
+
+        :func:`.generate_per_driver_db_urls`
+
     """
     urls = set()
+
+    for _, base_url, driver_urls in _expand_db_urls(db_urls, extra_drivers):
+        for driver_url in [base_url] + driver_urls:
+            if driver_url in urls:
+                continue
+            urls.add(driver_url)
+            yield driver_url
+
+
+def generate_per_driver_db_urls(db_urls, extra_drivers):
+    """Generate the URLs left out by :func:`.generate_db_urls`, so that
+    each driver of a backend, whether from --dburi or --dbdriver, is used
+    with each --dburi of that backend.
+
+    Given the example in :func:`.generate_db_urls`, the output would be:
+
+    .. sourcecode:: text
+
+        postgresql+asyncpg://db2
+        postgresql+asyncpg://db3
+
+    Configurations for these URLs are used only by test classes marked
+    ``backend_per_driver``, normally via the ``__backend_per_driver__``
+    class attribute.
+
+    """
+    expanded = _expand_db_urls(db_urls, extra_drivers)
+
+    urls = {
+        driver_url
+        for _, base_url, driver_urls in expanded
+        for driver_url in [base_url] + driver_urls
+    }
+
+    drivers_per_backend = collections.defaultdict(dict)
+    for backend, base_url, _ in expanded:
+        drivers_per_backend[backend][base_url.get_driver_name()] = None
+    for backend in drivers_per_backend:
+        for drv in extra_drivers:
+            drivers_per_backend[backend][drv] = None
+
+    for backend, base_url, _ in expanded:
+        for drv in drivers_per_backend[backend]:
+            driver_only, query_str = _split_driver(drv)
+            new_url = _driver_url(base_url, driver_only, query_str)
+            if new_url is None or new_url in urls:
+                continue
+            urls.add(new_url)
+            yield new_url
+
+
+def _split_driver(drv):
+    if "?" in drv:
+        driver_only, query_str = drv.split("?", 1)
+        return driver_only, query_str
+    else:
+        return drv, None
+
+
+_driver_urls = {}
+
+
+def _driver_url(url, driver, query_str):
+    """memoized :func:`.generate_driver_url`, which may connect to the
+    database to make its decision"""
+
+    key = (url, driver, query_str)
+    if key not in _driver_urls:
+        _driver_urls[key] = generate_driver_url(url, driver, query_str)
+    return _driver_urls[key]
+
+
+def _expand_db_urls(db_urls, extra_drivers):
+    """Return a list of ``(backend, base_url, driver_urls)``, one per
+    --dburi, where ``driver_urls`` are the URLs for the --dbdriver
+    drivers placed with that --dburi."""
 
     backend_to_driver_we_already_have = collections.defaultdict(set)
 
@@ -168,46 +252,36 @@ def generate_db_urls(db_urls, extra_drivers):
         driver_name = url_obj.get_driver_name()
         backend_to_driver_we_already_have[dialect.name].add(driver_name)
 
-    backend_to_driver_we_need = {}
-
+    expanded = []
     for url_obj, dialect in urls_plus_dialects:
-        backend = dialect.name
         dialect.load_provisioning()
+        base_url = _driver_url(url_obj, url_obj.get_driver_name(), "")
+        expanded.append((dialect.name, base_url, []))
 
-        if backend not in backend_to_driver_we_need:
-            backend_to_driver_we_need[backend] = extra_per_backend = set(
-                extra_drivers
-            ).difference(backend_to_driver_we_already_have[backend])
-        else:
-            extra_per_backend = backend_to_driver_we_need[backend]
+    for backend in dict.fromkeys(backend for backend, _, _ in expanded):
+        for_backend = [entry for entry in expanded if entry[0] == backend]
 
-        for driver_url in _generate_driver_urls(url_obj, extra_per_backend):
-            if driver_url in urls:
+        for drv in dict.fromkeys(extra_drivers):
+            if drv in backend_to_driver_we_already_have[backend]:
                 continue
-            urls.add(driver_url)
-            yield driver_url
+            driver_only, query_str = _split_driver(drv)
 
+            chosen = None
+            for _, base_url, driver_urls in for_backend:
+                new_url = _driver_url(base_url, driver_only, query_str)
+                if new_url is None:
+                    continue
+                if chosen is None:
+                    chosen = (driver_urls, new_url)
+                if prefer_url_for_driver(base_url, driver_only):
+                    chosen = (driver_urls, new_url)
+                    break
 
-def _generate_driver_urls(url, extra_drivers):
-    main_driver = url.get_driver_name()
-    extra_drivers.discard(main_driver)
+            if chosen is not None:
+                driver_urls, new_url = chosen
+                driver_urls.append(new_url)
 
-    url = generate_driver_url(url, main_driver, "")
-    yield url
-
-    for drv in list(extra_drivers):
-        if "?" in drv:
-            driver_only, query_str = drv.split("?", 1)
-
-        else:
-            driver_only = drv
-            query_str = None
-
-        new_url = generate_driver_url(url, driver_only, query_str)
-        if new_url:
-            extra_drivers.remove(drv)
-
-            yield new_url
+    return expanded
 
 
 @register.init
@@ -225,6 +299,21 @@ def is_preferred_driver(cfg, engine):
             drivername=engine.url.get_backend_name()
         )._get_entrypoint()
     )
+
+
+@register.init
+def prefer_url_for_driver(url, driver):
+    """Return False if a driver given only with --dbdriver should be used
+    with a later --dburi of the same backend than the given one, if there is
+    one it can be used with.
+
+    By default, such a driver is used with the first --dburi that
+    :func:`.generate_driver_url` accepts it for.  Backends can override this
+    to steer a driver towards the kind of server it's meant for, while
+    still allowing it to run on others.
+
+    """
+    return True
 
 
 @register.init

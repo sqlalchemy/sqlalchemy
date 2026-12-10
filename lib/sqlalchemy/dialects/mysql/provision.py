@@ -7,14 +7,17 @@
 # mypy: ignore-errors
 import contextlib
 
+from ... import create_engine
 from ... import event
 from ... import exc
+from ...pool import NullPool
 from ...testing.provision import allow_stale_update_impl
 from ...testing.provision import configure_follower
 from ...testing.provision import create_db
 from ...testing.provision import delete_from_all_tables
 from ...testing.provision import drop_db
 from ...testing.provision import generate_driver_url
+from ...testing.provision import prefer_url_for_driver
 from ...testing.provision import temp_table_keyword_args
 from ...testing.provision import upsert
 
@@ -35,9 +38,17 @@ def generate_driver_url(url, driver, query_str):
     # MariaDB versions going back to MySQL 5.6, currently they can talk
     # to MySQL databases without problems.
 
+    # MySQL Connector/Python is supported upstream against MySQL 8.0 and
+    # above; it's run against MariaDB as well, but not older MySQL.  A
+    # --dburi that names mysqlconnector itself is not affected.
+    if driver == "mysqlconnector" and url.get_driver_name() != driver:
+        is_mariadb, server_version_info = _server_info(url)
+        if not is_mariadb and server_version_info < (8,):
+            return None
+
     if backend == "mysql":
-        dialect_cls = url.get_dialect()
-        if dialect_cls._is_mariadb_from_url(url):
+        is_mariadb, _ = _server_info(url)
+        if is_mariadb:
             backend = "mariadb"
 
     new_url = url.set(
@@ -46,7 +57,20 @@ def generate_driver_url(url, driver, query_str):
 
     if driver == "mariadbconnector":
         new_url = new_url.difference_update_query(["charset"])
-    elif driver == "mysqlconnector":
+        if backend == "mysql" and _server_info(url)[1] >= (8,):
+            # the driver sets MariaDB's default collation for the
+            # connection, which conflicts with MySQL 8's default of
+            # utf8mb4_0900_ai_ci for tables
+            new_url = new_url.update_query_pairs(
+                [
+                    (
+                        "init_command",
+                        "SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci",
+                    )
+                ]
+            )
+    elif driver == "mysqlconnector" and backend == "mariadb":
+        # the driver's default collation is not available on MariaDB
         new_url = new_url.update_query_pairs(
             [("collation", "utf8mb4_general_ci")]
         )
@@ -57,6 +81,37 @@ def generate_driver_url(url, driver, query_str):
         return None
     else:
         return new_url
+
+
+@prefer_url_for_driver.for_db("mysql", "mariadb")
+def _mysql_prefer_url_for_driver(url, driver):
+    # place mysqlconnector with a MySQL server ahead of a MariaDB one, as
+    # MySQL is what the driver is meant for
+    if driver == "mysqlconnector":
+        is_mariadb, _ = _server_info(url)
+        return not is_mariadb
+    return True
+
+
+_server_infos = {}
+
+
+def _server_info(url):
+    """Return ``(is_mariadb, server_version_info)`` for the server of the
+    given URL, connecting to it the first time."""
+
+    key = (url.host, url.port, url.database)
+    if key not in _server_infos:
+        eng = create_engine(url, poolclass=NullPool)
+        try:
+            with eng.connect() as conn:
+                _server_infos[key] = (
+                    conn.dialect.is_mariadb,
+                    conn.dialect.server_version_info,
+                )
+        finally:
+            eng.dispose()
+    return _server_infos[key]
 
 
 @create_db.for_db("mysql", "mariadb")

@@ -86,7 +86,12 @@ DB_CLI_NAMES = {
         "greenlet": {"asyncpg", "psycopg_async"},
     },
     "mysql": {
-        "nogreenlet": {"mysqldb", "pymysql", "mariadbconnector"},
+        "nogreenlet": {
+            "mysqldb",
+            "pymysql",
+            "mariadbconnector",
+            "mysqlconnector",
+        },
         "greenlet": {"asyncmy"},
     },
     "oracle": {

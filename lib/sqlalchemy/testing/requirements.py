@@ -78,6 +78,14 @@ class SuiteRequirements(Requirements):
         return exclusions.closed()
 
     @property
+    def native_uuid_object_binds(self):
+        """target dialect and driver can persist Python ``uuid.UUID``
+        objects to a :class:`.Uuid` or :class:`.UUID` column that uses the
+        database's native UUID datatype, where the database has one."""
+
+        return exclusions.open()
+
+    @property
     def foreign_keys(self):
         """Target database must support foreign keys."""
 
@@ -1080,6 +1088,19 @@ class SuiteRequirements(Requirements):
         given by :meth:`.Dialect.min_year_for_type` if later."""
 
         return exclusions.closed()
+
+    @property
+    def date_two_digit_years(self):
+        """target driver can round trip Python datetime.date() objects
+        with two-digit years, 10 through 99, as part of
+        :attr:`.date_historic`.
+
+        A driver that sends such a date without zero-padding the year
+        has it read as 1970-2069 by the database.
+
+        """
+
+        return exclusions.open()
 
     @property
     def time(self):

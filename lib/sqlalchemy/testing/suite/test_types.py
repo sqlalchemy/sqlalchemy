@@ -220,7 +220,7 @@ class _UnicodeFixture(_LiteralRoundTripFixture, fixtures.TestBase):
 
 class UnicodeVarcharTest(_UnicodeFixture, fixtures.TablesTest):
     __requires__ = ("unicode_data",)
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = Unicode(255)
 
@@ -234,7 +234,7 @@ class UnicodeVarcharTest(_UnicodeFixture, fixtures.TablesTest):
 
 class UnicodeTextTest(_UnicodeFixture, fixtures.TablesTest):
     __requires__ = "unicode_data", "text_type"
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = UnicodeText()
 
@@ -254,7 +254,7 @@ class ArrayTest(_LiteralRoundTripFixture, fixtures.TablesTest):
     """
 
     __requires__ = ("array_type",)
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @classmethod
     def define_tables(cls, metadata):
@@ -302,7 +302,7 @@ class ArrayTest(_LiteralRoundTripFixture, fixtures.TablesTest):
 
 
 class BinaryTest(_LiteralRoundTripFixture, fixtures.TablesTest):
-    __backend__ = True
+    __backend_per_driver__ = True
     __requires__ = ("binary_literals",)
 
     @classmethod
@@ -340,7 +340,7 @@ class BinaryTest(_LiteralRoundTripFixture, fixtures.TablesTest):
 
 class TextTest(_LiteralRoundTripFixture, fixtures.TablesTest):
     __requires__ = ("text_type",)
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @property
     def supports_whereclause(self):
@@ -402,7 +402,7 @@ class TextTest(_LiteralRoundTripFixture, fixtures.TablesTest):
 
 
 class StringTest(_LiteralRoundTripFixture, fixtures.TestBase):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @requirements.unbounded_varchar
     def test_nolength_string(self):
@@ -478,7 +478,7 @@ class StringTest(_LiteralRoundTripFixture, fixtures.TestBase):
 
 class IntervalTest(_LiteralRoundTripFixture, fixtures.TestBase):
     __requires__ = ("datetime_interval",)
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = Interval
     data = datetime.timedelta(days=1, seconds=4)
@@ -566,7 +566,7 @@ class IntervalTest(_LiteralRoundTripFixture, fixtures.TestBase):
 
 class PrecisionIntervalTest(IntervalTest):
     __requires__ = ("datetime_interval",)
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = Interval(day_precision=9, second_precision=9)
     data = datetime.timedelta(days=103, seconds=4)
@@ -663,7 +663,7 @@ class _DateFixture(_LiteralRoundTripFixture, fixtures.TestBase):
 
 class DateTimeTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("datetime",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = DateTime
     data = datetime.datetime(2012, 10, 15, 12, 57, 18)
 
@@ -675,7 +675,7 @@ class DateTimeTest(_DateFixture, fixtures.TablesTest):
 
 class DateTimeTZTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("datetime_timezone",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = DateTime(timezone=True)
     data = datetime.datetime(
         2012, 10, 15, 12, 57, 18, tzinfo=datetime.timezone.utc
@@ -689,14 +689,14 @@ class DateTimeTZTest(_DateFixture, fixtures.TablesTest):
 
 class DateTimeMicrosecondsTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("datetime_microseconds",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = DateTime
     data = datetime.datetime(2012, 10, 15, 12, 57, 18, 39642)
 
 
 class TimestampMicrosecondsTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("timestamp_microseconds",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = TIMESTAMP
     data = datetime.datetime(2012, 10, 15, 12, 57, 18, 396)
 
@@ -708,7 +708,7 @@ class TimestampMicrosecondsTest(_DateFixture, fixtures.TablesTest):
 
 class TimeTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("time",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = Time
     data = datetime.time(12, 57, 18)
 
@@ -720,7 +720,7 @@ class TimeTest(_DateFixture, fixtures.TablesTest):
 
 class TimeTZTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("time_timezone",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = Time(timezone=True)
     data = datetime.time(12, 57, 18, tzinfo=datetime.timezone.utc)
 
@@ -732,7 +732,7 @@ class TimeTZTest(_DateFixture, fixtures.TablesTest):
 
 class TimeMicrosecondsTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("time_microseconds",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = Time
     data = datetime.time(12, 57, 18, 396)
 
@@ -744,7 +744,7 @@ class TimeMicrosecondsTest(_DateFixture, fixtures.TablesTest):
 
 class DateTest(_DateFixture, fixtures.TablesTest):
     __requires__ = ("date",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = Date
     data = datetime.date(2012, 10, 15)
 
@@ -761,7 +761,7 @@ class DateTimeCoercedToDateTimeTest(_DateFixture, fixtures.TablesTest):
     """
 
     __requires__ = "date", "date_coerces_from_datetime"
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = Date
     data = datetime.datetime(2012, 10, 15, 12, 57, 18)
     compare = datetime.date(2012, 10, 15)
@@ -876,7 +876,7 @@ class _HistoricDateFixture(_DateFixture):
 
 class DateTimeHistoricTest(_HistoricDateFixture, fixtures.TablesTest):
     __requires__ = ("datetime_historic",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = DateTime
     data = datetime.datetime(1850, 11, 10, 11, 52, 35)
 
@@ -892,7 +892,7 @@ class DateTimeHistoricTest(_HistoricDateFixture, fixtures.TablesTest):
 
 class DateTimeTZHistoricTest(_HistoricDateFixture, fixtures.TablesTest):
     __requires__ = ("datetime_timezone_historic",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = DateTime(timezone=True)
     data = datetime.datetime(
         1850, 11, 10, 11, 52, 35, tzinfo=datetime.timezone.utc
@@ -907,13 +907,20 @@ class DateTimeTZHistoricTest(_HistoricDateFixture, fixtures.TablesTest):
 
 class DateHistoricTest(_HistoricDateFixture, fixtures.TablesTest):
     __requires__ = ("date_historic",)
-    __backend__ = True
+    __backend_per_driver__ = True
     datatype = Date
     data = datetime.date(1727, 4, 1)
 
     @classmethod
     def make_value(cls, year):
         return datetime.date(year, 3, 4)
+
+    @property
+    def historic_values(self):
+        values = super().historic_values
+        if not config.requirements.date_two_digit_years.enabled:
+            values = [value for value in values if not 10 <= value.year <= 99]
+        return values
 
     @testing.requires.date_implicit_bound
     def test_select_direct(self, connection):
@@ -922,7 +929,7 @@ class DateHistoricTest(_HistoricDateFixture, fixtures.TablesTest):
 
 
 class IntegerTest(_LiteralRoundTripFixture, fixtures.TestBase):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     def test_literal(self, literal_round_trip):
         literal_round_trip(Integer, [5], [5])
@@ -989,7 +996,7 @@ class IntegerTest(_LiteralRoundTripFixture, fixtures.TestBase):
 
 
 class CastTypeDecoratorTest(_LiteralRoundTripFixture, fixtures.TestBase):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @testing.fixture
     def string_as_int(self):
@@ -1023,7 +1030,7 @@ class CastTypeDecoratorTest(_LiteralRoundTripFixture, fixtures.TestBase):
 
 
 class TrueDivTest(fixtures.TestBase):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @testing.combinations(
         ("15", "10", 1.5),
@@ -1199,7 +1206,7 @@ class TrueDivTest(fixtures.TestBase):
 
 
 class NumericTest(_LiteralRoundTripFixture, fixtures.TestBase):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @testing.fixture
     def do_numeric_test(self, metadata, connection):
@@ -1421,7 +1428,7 @@ class NumericTest(_LiteralRoundTripFixture, fixtures.TestBase):
 
 
 class BooleanTest(_LiteralRoundTripFixture, fixtures.TablesTest):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     @classmethod
     def define_tables(cls, metadata):
@@ -1511,7 +1518,7 @@ class BooleanTest(_LiteralRoundTripFixture, fixtures.TablesTest):
 
 class JSONTest(fixtures.TablesTest):
     __requires__ = ("json_type",)
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = JSON
 
@@ -2219,7 +2226,7 @@ class JSONLegacyStringCastIndexTest(
     """
 
     __requires__ = ("json_type", "legacy_unconditional_json_extract")
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = JSON
 
@@ -2351,7 +2358,7 @@ class JSONLegacyStringCastIndexTest(
 
 
 class EnumTest(_LiteralRoundTripFixture, fixtures.TablesTest):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     enum_values = "a", "b", "a%", "b%percent", "réveillé"
 
@@ -2419,7 +2426,7 @@ class EnumTest(_LiteralRoundTripFixture, fixtures.TablesTest):
 
 
 class UuidTest(_LiteralRoundTripFixture, fixtures.TablesTest):
-    __backend__ = True
+    __backend_per_driver__ = True
 
     datatype = Uuid
 
@@ -2440,6 +2447,7 @@ class UuidTest(_LiteralRoundTripFixture, fixtures.TablesTest):
             ),
         )
 
+    @testing.requires.native_uuid_object_binds
     def test_uuid_round_trip(self, connection):
         data = uuid.uuid4()
         uuid_table = self.tables.uuid_table
@@ -2508,6 +2516,7 @@ class UuidTest(_LiteralRoundTripFixture, fixtures.TablesTest):
         )
 
     @testing.requires.insert_returning
+    @testing.requires.native_uuid_object_binds
     def test_uuid_returning(self, connection):
         data = uuid.uuid4()
         str_data = str(data)

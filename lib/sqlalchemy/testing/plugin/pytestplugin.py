@@ -271,7 +271,9 @@ def pytest_collection_modifyitems(session, config, items):
         for test_class in test_classes:
             # transfer legacy __backend__ and __sparse_backend__ symbols
             # to be markers
-            if getattr(test_class.cls, "__backend__", False) or getattr(
+            if getattr(test_class.cls, "__backend_per_driver__", False):
+                add_markers = {"backend_per_driver", "backend"}
+            elif getattr(test_class.cls, "__backend__", False) or getattr(
                 test_class.cls, "__only_on__", False
             ):
                 add_markers = {"backend"}

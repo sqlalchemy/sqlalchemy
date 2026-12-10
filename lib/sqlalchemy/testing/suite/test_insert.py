@@ -351,7 +351,7 @@ class InsertBehaviorTest(fixtures.TablesTest):
 class ReturningTest(fixtures.TablesTest):
     run_create_tables = "each"
     __requires__ = "insert_returning", "autoincrement_insert"
-    __backend__ = True
+    __backend_per_driver__ = True
 
     def _assert_round_trip(self, table, conn):
         row = conn.execute(table.select()).first()
@@ -551,7 +551,8 @@ class ReturningTest(fixtures.TablesTest):
             "generic_native_uuid",
             Uuid(native_uuid=True),
             uuid.uuid4(),
-            testing.requires.uuid_data_type,
+            testing.requires.uuid_data_type
+            + testing.requires.native_uuid_object_binds,
         ),
         (
             "generic_native_uuid_str",
@@ -559,7 +560,13 @@ class ReturningTest(fixtures.TablesTest):
             str(uuid.uuid4()),
             testing.requires.uuid_data_type,
         ),
-        ("UUID", UUID(), uuid.uuid4(), testing.requires.uuid_data_type),
+        (
+            "UUID",
+            UUID(),
+            uuid.uuid4(),
+            testing.requires.uuid_data_type
+            + testing.requires.native_uuid_object_binds,
+        ),
         (
             "LargeBinary1",
             LargeBinary(),

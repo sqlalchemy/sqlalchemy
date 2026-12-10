@@ -339,6 +339,10 @@ class Config:
 
         self.is_async = db.dialect.is_async
 
+        # set by the plugin for a config that's only used by tests marked
+        # backend_per_driver
+        self.per_driver_only = False
+
         from . import provision
 
         self.is_default_dialect = provision.is_preferred_driver(self, db)

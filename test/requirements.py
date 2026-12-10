@@ -1606,6 +1606,16 @@ class DefaultRequirements(SuiteRequirements):
         return exclusions.open()
 
     @property
+    def date_two_digit_years(self):
+        return skip_if(
+            no_support(
+                "+mysqlconnector",
+                "driver's C extension sends date years 10-99 "
+                "unpadded, which the database reads as 1970-2069",
+            )
+        )
+
+    @property
     def time(self):
         """target dialect supports representation of Python
         datetime.time() objects."""
@@ -2372,6 +2382,14 @@ class DefaultRequirements(SuiteRequirements):
     def uuid_data_type(self):
         """Return databases that support the UUID datatype."""
         return only_on(("postgresql >= 8.3", "mariadb >= 10.7.0"))
+
+    @property
+    def native_uuid_object_binds(self):
+        return fails_on(
+            "mariadb+mysqlconnector",
+            "uuid.UUID objects are passed to the driver, which doesn't "
+            "accept them; #13844",
+        )
 
     @property
     def has_json_each(self):

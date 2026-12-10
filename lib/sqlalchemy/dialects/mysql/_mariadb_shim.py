@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from .base import MySQLIdentifierPreparer
     from .mariadb import INET4
     from .mariadb import INET6
-    from ...engine import URL
     from ...engine.base import Connection
     from ...sql import ddl
     from ...sql.schema import IdentityOptions
@@ -254,24 +253,6 @@ class MariaDBShim(DefaultDialect):
     @property
     def _is_mariadb(self) -> bool:
         return self.is_mariadb
-
-    @classmethod
-    def _is_mariadb_from_url(cls, url: URL) -> bool:
-        dbapi = cls.import_dbapi()
-        dialect = cls(dbapi=dbapi)
-
-        cargs, cparams = dialect.create_connect_args(url)
-        conn = dialect.connect(*cargs, **cparams)
-        try:
-            cursor = conn.cursor()
-            cursor.execute("SELECT VERSION() LIKE '%MariaDB%'")
-            val = cursor.fetchone()[0]  # type: ignore[index]
-        except:
-            raise
-        else:
-            return bool(val)
-        finally:
-            conn.close()
 
     def _initialize_mariadb(self, connection: Connection) -> None:
         assert self.is_mariadb
