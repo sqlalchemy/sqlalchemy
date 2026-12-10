@@ -736,6 +736,7 @@ class PytestFixtureFunctions(plugin_base.FixtureFunctions):
         ids for parameter sets are derived using an optional template.
 
         """
+        from sqlalchemy.testing import config
         from sqlalchemy.testing import exclusions
 
         if len(arg_sets) == 1 and hasattr(arg_sets[0], "__next__"):
@@ -850,8 +851,14 @@ class PytestFixtureFunctions(plugin_base.FixtureFunctions):
                     def check_exclusions(fn, *args, **kw):
                         _exclusions = args[-1]
                         if _exclusions:
+                            # apply this parameter set's exclusions to this
+                            # call only; decorating fn with them would add
+                            # them to fn's own exclusions, if it has any,
+                            # for every parameter set that runs after
                             exlu = exclusions.compound().add(*_exclusions)
-                            fn = exlu(fn)
+                            return exlu._do(
+                                config._current, fn, *args[:-1], **kw
+                            )
                         return fn(*args[:-1], **kw)
 
                     fn = check_exclusions(
