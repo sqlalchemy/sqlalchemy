@@ -3425,6 +3425,18 @@ class ReflectionTest(
 
 
 class CustomTypeReflectionTest(fixtures.TestBase):
+    def test_columns_query_casts_generated_to_text(self):
+        dialect = postgresql.PGDialect()
+        dialect.server_version_info = (12,)
+        query = dialect._columns_query(
+            None, False, ObjectScope.DEFAULT, ObjectKind.ANY
+        )
+
+        assert (
+            "CAST(pg_catalog.pg_attribute.attgenerated AS TEXT) AS generated"
+            in str(query.compile(dialect=dialect))
+        )
+
     class NTL:
         def __init__(self, enums, domains):
             self.enums = enums
