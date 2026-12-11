@@ -4343,7 +4343,9 @@ class PGDialect(default._BackendsMultiReflection, default.DefaultDialect):
         # NOTE: the query with the default and identity options scalar
         # subquery is faster than trying to use outer joins for them
         generated = (
-            pg_catalog.pg_attribute.c.attgenerated.label("generated")
+            sql.cast(
+                pg_catalog.pg_attribute.c.attgenerated, sqltypes.Text
+            ).label("generated")
             if self.server_version_info >= (12,)
             else sql.null().label("generated")
         )
@@ -4745,13 +4747,9 @@ class PGDialect(default._BackendsMultiReflection, default.DefaultDialect):
 
             identity = row_dict["identity_options"]
 
-            # If a zero byte or blank string depending on driver (is also
-            # absent for older PG versions), then not a generated column.
             # Otherwise, s = stored, v = virtual.
-            if generated not in (None, "", b"\x00"):
-                computed = dict(
-                    sqltext=default, persisted=generated in ("s", b"s")
-                )
+            if generated:
+                computed = dict(sqltext=default, persisted=generated == "s")
                 default = None
             else:
                 computed = None

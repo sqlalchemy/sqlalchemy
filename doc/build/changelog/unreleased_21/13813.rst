@@ -1,0 +1,7 @@
+.. change::
+    :tags: bug, postgresql
+    :tickets: 13813
+
+    Fixed PostgreSQL column reflection with drivers that return the
+    ``attgenerated`` system catalog value as a null byte, causing ordinary
+    columns to be reflected as computed columns.
