@@ -3176,6 +3176,66 @@ class ReflectionTest(
         eq_(pk, expected_pk)
 
 
+class BinaryResultReflectionTest(fixtures.TestBase):
+    """Test reflection when the driver returns binary-format results.
+
+    In binary format, psycopg returns the ``"char"`` value of
+    ``pg_attribute.attgenerated`` for a plain column as ``'\\x00'``
+    rather than ``''``.
+
+    """
+
+    __only_on__ = "postgresql+psycopg"
+    __requires__ = ("computed_columns",)
+    __backend__ = True
+
+    @testing.fixture
+    def binary_engine(self, testing_engine):
+        psycopg = testing.db.dialect.dbapi
+        if testing.db.dialect.is_async:
+            cursor_cls = psycopg.AsyncCursor
+        else:
+            cursor_cls = psycopg.Cursor
+
+        class BinaryCursor(cursor_cls):
+            def __init__(self, *arg, **kw):
+                super().__init__(*arg, **kw)
+                self.format = psycopg.pq.Format.BINARY
+
+        return testing_engine(
+            options={"connect_args": {"cursor_factory": BinaryCursor}}
+        )
+
+    def test_get_columns_generated(self, metadata, binary_engine):
+        Table(
+            "t",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("data", String(50)),
+            Column("c", Integer, sa.Computed("id + 5", persisted=True)),
+        )
+        metadata.create_all(testing.db)
+
+        with binary_engine.connect() as conn:
+            generated = conn.exec_driver_sql(
+                "SELECT attgenerated FROM pg_attribute "
+                "WHERE attrelid = 't'::regclass AND attname = 'data'"
+            ).scalar()
+        eq_(generated, "\x00")
+
+        eq_(
+            [
+                (col["name"], col["default"], col.get("computed"))
+                for col in inspect(binary_engine).get_columns("t")
+            ],
+            [
+                ("id", "nextval('t_id_seq'::regclass)", None),
+                ("data", None, None),
+                ("c", None, {"sqltext": "(id + 5)", "persisted": True}),
+            ],
+        )
+
+
 class CustomTypeReflectionTest(fixtures.TestBase):
     class CustomType:
         def __init__(self, arg1=None, arg2=None, collation=None):

@@ -1,0 +1,12 @@
+.. change::
+    :tags: usecase, postgresql
+    :tickets: 13813
+    :versions: 2.1.11
+
+    Improved the reflection of computed columns on PostgreSQL so that the
+    ``pg_attribute.attgenerated`` value is cast to text on the server. Drivers
+    that return the ``"char"`` value of a non-generated column as the string
+    ``'\x00'``, such as psycopg when binary-format results are requested,
+    caused ordinary columns to be reflected as computed columns, with a
+    ``SERIAL`` column's default moved into the computed expression. Pull
+    request courtesy GasMan.
