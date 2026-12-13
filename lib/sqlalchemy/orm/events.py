@@ -3026,10 +3026,15 @@ class QueryEvents(event.Events[Query[Any]]):
            :meth:`_orm.SessionEvents.do_orm_execute` hook.   In version 1.4,
            the :meth:`_orm.QueryEvents.before_compile` event is **no longer
            used** for ORM-level attribute loads, such as loads of deferred
-           or expired attributes as well as relationship loaders.   See the
-           new examples in :ref:`examples_session_orm_events` which
-           illustrate new ways of intercepting and modifying ORM queries
-           for the most common purpose of adding arbitrary filter criteria.
+           or expired attributes as well as relationship loaders, with the
+           sole exception of :func:`_orm.subqueryload`, which still builds
+           internal :class:`_orm.Query` objects in 2.x and therefore invokes
+           ``before_compile`` listeners (emitting a deprecation warning as of
+           2.1).  This legacy ``subqueryload()`` behavior will be removed in
+           2.2.  See the new examples in :ref:`examples_session_orm_events` and
+           :func:`_orm.with_loader_criteria`, which apply to all loaders and
+           illustrate new ways of intercepting and modifying ORM queries for
+           the most common purpose of adding arbitrary filter criteria.
 
 
         This event is intended to allow changes to the query given::

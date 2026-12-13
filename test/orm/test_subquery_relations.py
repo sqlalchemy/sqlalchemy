@@ -4178,3 +4178,73 @@ class NestedOptsUnderAliasedSubqloadCachedTest(
 class JoinCriteriaTest(_join_criteria_fixtures._JoinCriteriaLoaderTest):
     loader_option = staticmethod(subqueryload)
     statement_count = 2
+
+
+class SubqueryloadBeforeCompileWarningTest(
+    fixtures.DeclarativeMappedTest
+):
+    @classmethod
+    def setup_classes(cls):
+        from sqlalchemy.orm import Mapped, mapped_column
+
+        Base = cls.DeclarativeBasic
+
+        class A(Base):
+            __tablename__ = "a"
+            id: Mapped[int] = mapped_column(primary_key=True)
+            bs: Mapped[list["B"]] = relationship()
+
+        class B(Base):
+            __tablename__ = "b"
+            id: Mapped[int] = mapped_column(primary_key=True)
+            a_id: Mapped[int] = mapped_column(ForeignKey("a.id"))
+
+    @classmethod
+    def insert_data(cls, connection):
+        A, B = cls.classes("A", "B")
+        with Session(connection) as sess:
+            sess.add(A(id=1, bs=[B(id=1)]))
+            sess.commit()
+
+    def test_subqueryload_before_compile_emits_deprecation_warning(
+        self, connection
+    ):
+        import warnings
+
+        from sqlalchemy import event
+        from sqlalchemy.exc import SADeprecationWarning
+        from sqlalchemy.orm import Query, selectinload
+
+        A = self.classes.A
+        seen = []
+
+        @event.listens_for(Query, "before_compile", retval=True)
+        def _listener(query):
+            seen.append([d["name"] for d in query.column_descriptions])
+            return query
+
+        try:
+            with Session(connection) as sess:
+                with testing.expect_deprecated(
+                    "subqueryload\\(\\) invoking QueryEvents.before_compile"
+                ):
+                    sess.scalars(
+                        select(A).options(subqueryload(A.bs))
+                    ).all()
+                assert len(seen) == 2
+
+                seen.clear()
+                # selectinload does not invoke before_compile or warn
+                with warnings.catch_warnings(record=True) as w:
+                    warnings.simplefilter("always", SADeprecationWarning)
+                    sess.scalars(
+                        select(A).options(selectinload(A.bs))
+                    ).all()
+                assert seen == []
+                assert not [
+                    rec
+                    for rec in w
+                    if issubclass(rec.category, SADeprecationWarning)
+                ]
+        finally:
+            event.remove(Query, "before_compile", _listener)

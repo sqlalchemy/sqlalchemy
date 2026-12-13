@@ -1600,6 +1600,9 @@ class _SubqueryLoader(_PostLoader):
         q2 = query.Query.__new__(query.Query)
         q2.__dict__.update(q.__dict__)
         q = q2
+        q._execution_options = q._execution_options.union(
+            {("_from_subqueryload", None): True}
+        )
 
         # set the query's "FROM" list explicitly to what the
         # FROM list would be in any case, as we will be limiting
@@ -1999,6 +2002,7 @@ class _SubqueryLoader(_PostLoader):
             {
                 ("orig_query", _SubqueryLoader): orig_query,
                 ("subquery_rewritten_path", None): rewritten_path,
+                ("_from_subqueryload", None): True,
             },
         )
 
