@@ -307,7 +307,6 @@ class MariaDBDialect_mariadbconnector(
     MariaDBDialect, MySQLDialect_mariadbconnector
 ):
     supports_statement_cache = True
-    _allows_uuid_binds = False
 
 
 dialect = MySQLDialect_mariadbconnector

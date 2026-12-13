@@ -139,6 +139,7 @@ class MySQLDialect_mysqlconnector(MySQLDialect):
     supports_native_decimal = True
 
     supports_native_bit = True
+    _allows_uuid_binds = False
 
     # not until https://bugs.mysql.com/bug.php?id=117548
     supports_server_side_cursors = False

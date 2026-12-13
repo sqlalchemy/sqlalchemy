@@ -533,6 +533,47 @@ class UUIDTest(fixtures.TestBase, AssertsCompiledSQL):
         dialect = mysql.MySQLDialect()
         self.assert_compile(type_, "CHAR(32)", dialect=dialect)
 
+    @testing.variation("use_mariadb", [True, False])
+    def test_mysqlconnector_mariadb_uuid_binds_converted_to_str(
+        self, use_mariadb
+    ):
+        import uuid
+
+        from sqlalchemy.dialects.mysql import mysqlconnector
+
+        if use_mariadb:
+            dialect = mysqlconnector.MariaDBDialect_mysqlconnector()
+        else:
+            dialect = mysqlconnector.MySQLDialect_mysqlconnector(
+                is_mariadb=True
+            )
+            dialect._set_mariadb(True, (10, 7, 0))
+
+        dialect.server_version_info = (10, 7, 0)
+        dialect._initialize_mariadb(None)
+
+        assert dialect._allows_uuid_binds is False
+        assert dialect.supports_native_uuid is True
+
+        uid = uuid.uuid4()
+        uuid_type = dialect.type_descriptor(sqltypes.Uuid())
+        bind_proc = uuid_type.bind_processor(dialect)
+        assert bind_proc is not None
+        assert bind_proc(uid) == uid.hex
+
+    def test_mariadbconnector_uuid_binds_allowed(self):
+        from sqlalchemy.dialects.mysql import mariadbconnector
+
+        dialect = mariadbconnector.MariaDBDialect_mariadbconnector()
+        dialect.server_version_info = (10, 7, 0)
+        dialect._initialize_mariadb(None)
+
+        assert dialect._allows_uuid_binds is True
+        assert dialect.supports_native_uuid is True
+
+        uuid_type = dialect.type_descriptor(sqltypes.Uuid())
+        assert uuid_type.bind_processor(dialect) is None
+
 
 class INETTest(fixtures.TestBase, AssertsCompiledSQL):
     __only_on__ = ("mariadb",)

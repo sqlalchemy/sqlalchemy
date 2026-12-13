@@ -215,7 +215,7 @@ class MariaDBDDLCompilerShim(DDLCompiler):
 class MariaDBShim(DefaultDialect):
     server_version_info: tuple[int, ...]
     is_mariadb: bool
-    _allows_uuid_binds = False
+    _allows_uuid_binds = True
 
     identifier_preparer: MySQLIdentifierPreparer
     preparer: Type[MySQLIdentifierPreparer]
@@ -288,7 +288,6 @@ class MariaDBShim(DefaultDialect):
             self.server_version_info is not None
             and self.server_version_info >= (10, 7)
         )
-        self._allows_uuid_binds = True
 
         # ref https://mariadb.com/kb/en/mariadb-1021-release-notes/
         self._support_default_function = self.server_version_info >= (10, 2, 1)
