@@ -219,10 +219,15 @@ class URL(NamedTuple):
     def _assert_port(cls, port: Optional[int]) -> Optional[int]:
         if port is None:
             return None
-        try:
-            return int(port)
-        except TypeError:
+        # bool is a subclass of int; reject it along with floats and other
+        # non-integral types. Numeric strings remain accepted for
+        # backwards compatibility with URL parsing / create() callers.
+        if isinstance(port, bool) or not isinstance(port, (int, str)):
             raise TypeError("Port argument must be an integer or None")
+        try:
+            return int(port)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise TypeError("Port argument must be an integer or None") from None
 
     @classmethod
     def _assert_str(cls, v: str, paramname: str) -> str:
@@ -960,9 +965,8 @@ def _parse_url(name: str, keep_blank_values: bool = False) -> URL:
         components["host"] = ipv4host or ipv6host
         name = components.pop("name")
 
-        if components["port"]:
-            components["port"] = int(components["port"])
-
+        # Leave port as a string (or None); URL.create -> _assert_port
+        # validates and converts so invalid ports raise a consistent TypeError.
         return URL.create(name, **components)  # type: ignore[arg-type]
 
     else:

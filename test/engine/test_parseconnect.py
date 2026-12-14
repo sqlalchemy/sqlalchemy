@@ -123,6 +123,31 @@ class URLTest(fixtures.TestBase):
         eq_(str(u), "dbtype:///path/with/slashes")
         eq_(u.database, "path/with/slashes")
 
+    def test_assert_port_rejects_invalid_values(self):
+        """Invalid ports raise TypeError consistently; numeric strings work.
+
+        See #13832: non-numeric strings used to leak ValueError from int(),
+        and floats were silently truncated.
+        """
+        msg = "Port argument must be an integer or None"
+
+        for bad in ("abc", "", 3.7, 3.0, True, False, [], {}):
+            assert_raises_message(
+                TypeError, msg, url.URL.create, "postgresql", port=bad
+            )
+
+        eq_(url.URL.create("postgresql", port="5432").port, 5432)
+        eq_(url.URL.create("postgresql", port=5432).port, 5432)
+        eq_(url.URL.create("postgresql", port=None).port, None)
+
+        assert_raises_message(
+            TypeError, msg, url.make_url, "postgresql://host:/db"
+        )
+        assert_raises_message(
+            TypeError, msg, url.make_url, "postgresql://host:abc/db"
+        )
+        eq_(url.make_url("postgresql://host:5432/db").port, 5432)
+
     def test_rfc1738_password(self):
         u = url.make_url("dbtype://user:pass word + other%3Awords@host/dbname")
         eq_(u.password, "pass word + other:words")
