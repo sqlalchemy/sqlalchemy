@@ -401,6 +401,37 @@ class TypeDDLTest(fixtures.TestBase):
             )
             self.assert_(repr(col))
 
+    def test_collation_rejects_invalid_characters(self):
+        """SQL Server cannot quote collations; reject unsafe names. #13852"""
+        msg = (
+            "Collation name 'not a collation' contains characters that are "
+            "not letters, digits or underscores"
+        )
+        assert_raises_message(
+            sa.exc.CompileError,
+            msg,
+            lambda: str(
+                schema.CreateTable(
+                    Table(
+                        "t",
+                        MetaData(),
+                        Column(
+                            "x", String(50, collation="not a collation")
+                        ),
+                    )
+                ).compile(dialect=mssql.dialect())
+            ),
+        )
+        assert_raises_message(
+            sa.exc.CompileError,
+            msg,
+            lambda: str(
+                select(column("x", String).collate("not a collation")).compile(
+                    dialect=mssql.dialect()
+                )
+            ),
+        )
+
     @testing.combinations(
         # column type, args, kwargs, expected ddl
         (mssql.MSDateTime, [], {}, "DATETIME", None),

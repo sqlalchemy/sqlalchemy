@@ -8387,6 +8387,15 @@ class IdentifierPreparer:
         if self.quote_case_sensitive_collations:
             name = self.quote(collation_name)
         else:
+            # Dialects that cannot quote collations (e.g. SQL Server) only
+            # accept letters, digits and underscores — reject everything else
+            # rather than emitting broken SQL. See #13852.
+            if not re.match(r"^[A-Za-z0-9_]+$", collation_name):
+                raise exc.CompileError(
+                    "Collation name %r contains characters that are not "
+                    "letters, digits or underscores; this dialect cannot "
+                    "quote collation names" % (collation_name,)
+                )
             name = collation_name
 
         if collation_schema is not None:

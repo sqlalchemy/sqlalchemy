@@ -1682,7 +1682,11 @@ class MSTypeCompiler(compiler.GenericTypeCompiler):
         """
 
         if getattr(type_, "collation", None):
-            collation = "COLLATE %s" % type_.collation
+            collation = "COLLATE %s" % (
+                self.dialect.identifier_preparer.format_collation(
+                    type_.collation
+                )
+            )
         else:
             collation = None
 

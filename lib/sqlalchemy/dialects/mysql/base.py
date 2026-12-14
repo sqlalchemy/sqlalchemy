@@ -2422,7 +2422,11 @@ class MySQLTypeCompiler(
             charset = None
 
         if attr("collation"):
-            collation = "COLLATE %s" % type_.collation
+            collation = "COLLATE %s" % (
+                self.dialect.identifier_preparer.format_collation(
+                    type_.collation
+                )
+            )
         elif attr("binary"):
             collation = "BINARY"
         else:

@@ -319,6 +319,13 @@ class TypeCompileTest(fixtures.TestBase, AssertsCompiledSQL):
             """ENUM('foo','bar') UNICODE""",
         ),
         (String, [20], {"collation": "utf8"}, "VARCHAR(20) COLLATE utf8"),
+        # #13852: DDL should quote collations the same way collate() does
+        (
+            String,
+            [20],
+            {"collation": "not a collation"},
+            "VARCHAR(20) COLLATE `not a collation`",
+        ),
     )
     @testing.exclude("mysql", "<", (4, 1, 1), "no charset support")
     def test_charset(self, type_, args, kw, res):
