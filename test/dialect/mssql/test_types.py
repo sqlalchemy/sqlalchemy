@@ -45,13 +45,13 @@ from sqlalchemy.dialects.mssql.base import MS_2005_VERSION
 from sqlalchemy.dialects.mssql.base import MS_2008_VERSION
 from sqlalchemy.dialects.mssql.base import TIME
 from sqlalchemy.sql import sqltypes
-from sqlalchemy.testing import assert_raises
 from sqlalchemy.testing import assert_raises_message
 from sqlalchemy.testing import AssertsCompiledSQL
 from sqlalchemy.testing import AssertsExecutionResults
 from sqlalchemy.testing import ComparesTables
 from sqlalchemy.testing import engines
 from sqlalchemy.testing import eq_
+from sqlalchemy.testing import expect_raises
 from sqlalchemy.testing import expect_raises_message
 from sqlalchemy.testing import fixtures
 from sqlalchemy.testing import is_
@@ -1008,12 +1008,13 @@ class TypeRoundTripTest(
         dto_param_value = dto_param_value()
 
         if should_fail:
-            assert_raises(
-                sa.exc.DBAPIError,
-                connection.execute,
-                t.insert(),
-                dict(adatetimeoffset=dto_param_value),
-            )
+            # pymssql 2.4.8 raises a plain ValueError, which isn't wrapped,
+            # for UTC offsets that aren't a whole number of minutes
+            with expect_raises((sa.exc.DBAPIError, ValueError)):
+                connection.execute(
+                    t.insert(),
+                    dict(adatetimeoffset=dto_param_value),
+                )
             return
 
         connection.execute(
