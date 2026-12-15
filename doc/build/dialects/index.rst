@@ -102,6 +102,8 @@ Currently maintained external dialect projects for SQLAlchemy include:
 +------------------------------------------------+---------------------------------------+
 | Google BigQuery                                | sqlalchemy-bigquery_                  |
 +------------------------------------------------+---------------------------------------+
+| Google Cloud Spanner                           | aiospanner_                           |
++------------------------------------------------+---------------------------------------+
 | Google Sheets                                  | gsheets_                              |
 +------------------------------------------------+---------------------------------------+
 | Greenplum                                      | sqlalchemy-greenplum_                 |
@@ -206,3 +208,4 @@ Currently maintained external dialect projects for SQLAlchemy include:
 .. _adbc-driver-redis: https://pypi.org/project/adbc-driver-redis/
 .. _opteryx-sqlalchemy: https://github.com/mabel-dev/opteryx-sqlalchemy
 .. _rustmy: https://pypi.org/project/rustmy/
+.. _aiospanner: https://pypi.org/project/aiospanner/
