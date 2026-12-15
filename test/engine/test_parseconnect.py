@@ -173,6 +173,27 @@ class URLTest(fixtures.TestBase):
             "dbtype://username:pass%2Fword@hostspec/database",
         )
 
+    def test_render_password_without_username(self):
+        """a password is rendered even when the username is ``None``.
+
+        Previously :meth:`.URL.render_as_string` only emitted the userinfo
+        section when ``username`` was not ``None``, which silently dropped the
+        password from the rendered string.
+
+        """
+        u = url.URL.create("dbtype", password="password", host="hostspec")
+        eq_(
+            u.render_as_string(hide_password=False),
+            "dbtype://:password@hostspec",
+        )
+        # the password is masked but still indicated by default
+        eq_(str(u), "dbtype://:***@hostspec")
+        # the rendered string round-trips without losing the password
+        eq_(
+            url.make_url(u.render_as_string(hide_password=False)).password,
+            "password",
+        )
+
     def test_password_custom_obj(self):
         class SecurePassword(str):
             def __init__(self, value):

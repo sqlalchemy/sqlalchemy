@@ -668,8 +668,9 @@ class URL(NamedTuple):
 
         """
         s = self.drivername + "://"
-        if self.username is not None:
-            s += quote(self.username, safe=" +")
+        if self.username is not None or self.password is not None:
+            if self.username is not None:
+                s += quote(self.username, safe=" +")
             if self.password is not None:
                 s += ":" + (
                     "***"
