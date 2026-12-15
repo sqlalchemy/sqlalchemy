@@ -221,8 +221,8 @@ class URL(NamedTuple):
             return None
         try:
             return int(port)
-        except TypeError:
-            raise TypeError("Port argument must be an integer or None")
+        except (TypeError, ValueError) as ve:
+            raise TypeError("Port argument must be an integer or None") from ve
 
     @classmethod
     def _assert_str(cls, v: str, paramname: str) -> str:
@@ -929,8 +929,14 @@ def _parse_url(name: str) -> URL:
         components["host"] = ipv4host or ipv6host
         name = components.pop("name")
 
-        if components["port"]:
-            components["port"] = int(components["port"])
+        if components["port"] is not None:
+            try:
+                components["port"] = int(components["port"])
+            except ValueError as ve:
+                raise exc.ArgumentError(
+                    f"Could not parse port {components['port']!r} "
+                    "from given URL string"
+                ) from ve
 
         return URL.create(name, **components)  # type: ignore
 

@@ -1,0 +1,9 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13832
+
+    Fixed an issue where :meth:`_engine.URL.create` as well as
+    :func:`_engine.make_url` would leak a raw ``ValueError`` from the
+    underlying :func:`int` conversion when an invalid port was given,
+    such as a non-numeric string or an empty port in a
+    URL string.
