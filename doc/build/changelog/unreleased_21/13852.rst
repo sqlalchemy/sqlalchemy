@@ -1,0 +1,20 @@
+.. change::
+    :tags: bug, mssql
+    :tickets: 13852
+
+    A collation name that contains characters other than letters, digits and
+    underscores now raises :class:`.CompileError` on SQL Server, both when
+    rendered by :meth:`_sql.ColumnOperators.collate` and in DDL via the
+    :paramref:`.String.collation` parameter.  SQL Server does not accept
+    quoted collation names, so such a name was previously rendered into the
+    statement as given.
+
+.. change::
+    :tags: bug, mysql
+    :tickets: 13852
+
+    The collation name passed to :paramref:`.String.collation` is now quoted
+    in MySQL and MariaDB DDL when required, such as for names that contain
+    spaces or uppercase characters, consistent with how the name is rendered
+    by :meth:`_sql.ColumnOperators.collate`.  Previously the name was
+    rendered into the DDL as given.

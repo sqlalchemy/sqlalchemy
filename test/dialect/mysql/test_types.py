@@ -319,6 +319,18 @@ class TypeCompileTest(fixtures.TestBase, AssertsCompiledSQL):
             """ENUM('foo','bar') UNICODE""",
         ),
         (String, [20], {"collation": "utf8"}, "VARCHAR(20) COLLATE utf8"),
+        (
+            String,
+            [20],
+            {"collation": "not a collation"},
+            "VARCHAR(20) COLLATE `not a collation`",
+        ),
+        (
+            mysql.ENUM,
+            ["foo", "bar"],
+            {"collation": "utf8 bin"},
+            "ENUM('foo','bar') COLLATE `utf8 bin`",
+        ),
     )
     @testing.exclude("mysql", "<", (4, 1, 1), "no charset support")
     def test_charset(self, type_, args, kw, res):
