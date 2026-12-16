@@ -4,8 +4,6 @@
 #
 # This module is part of SQLAlchemy and is released under
 # the MIT License: https://www.opensource.org/licenses/mit-license.php
-# mypy: allow-untyped-defs, allow-untyped-calls
-
 """
 Provides the hierarchy of DDL-defining schema items as well as routines
 to invoke them for a create/drop call.
@@ -20,8 +18,10 @@ from enum import Flag
 import typing
 from typing import Any
 from typing import Callable
+from typing import Collection
+from typing import Dict
 from typing import Generic
-from typing import Iterable
+from typing import Iterator
 from typing import List
 from typing import Optional
 from typing import Protocol
@@ -46,6 +46,8 @@ from .. import exc
 from .. import util
 from ..util import topological
 from ..util.typing import Self
+from ..util.typing import TupleAny
+from ..util.typing import Unpack
 
 if typing.TYPE_CHECKING:
     from .compiler import Compiled
@@ -59,12 +61,16 @@ if typing.TYPE_CHECKING:
     from .schema import SchemaItem
     from .schema import Sequence as Sequence  # noqa: F401
     from .schema import Table
+    from ..engine import CursorResult
     from ..engine.base import Connection
+    from ..engine.interfaces import _CoreMultiExecuteParams
     from ..engine.interfaces import _CoreSingleExecuteParams
     from ..engine.interfaces import CacheStats
     from ..engine.interfaces import CompiledCacheType
+    from ..engine.interfaces import CoreExecuteOptionsParameter
     from ..engine.interfaces import Dialect
     from ..engine.interfaces import SchemaTranslateMapType
+    from ..engine.result import Result
 
 _SI = TypeVar("_SI", bound=Union["SchemaItem", str])
 
@@ -80,10 +86,12 @@ class BaseDDLElement(ClauseElement):
     _hierarchy_supports_caching = False
     """disable cache warnings for all _DDLCompiles subclasses. """
 
-    def _compiler(self, dialect, **kw):
+    def _compiler(self, dialect: Dialect, **kw: Any) -> Compiled:
         """Return a compiler appropriate for this ClauseElement, given a
         Dialect."""
 
+        if typing.TYPE_CHECKING:
+            assert isinstance(self, ExecutableDDLElement)
         return dialect.ddl_compiler(dialect, self, **kw)
 
     def _compile_w_cache(
@@ -198,8 +206,11 @@ class ExecutableDDLElement(roles.DDLRole, Executable, BaseDDLElement):
     target: Union[SchemaItem, str, None] = None
 
     def _execute_on_connection(
-        self, connection, distilled_params, execution_options
-    ):
+        self,
+        connection: Connection,
+        distilled_params: _CoreMultiExecuteParams,
+        execution_options: CoreExecuteOptionsParameter,
+    ) -> CursorResult[Unpack[TupleAny]]:
         return connection._execute_ddl(
             self, distilled_params, execution_options
         )
@@ -326,22 +337,32 @@ class ExecutableDDLElement(roles.DDLRole, Executable, BaseDDLElement):
         self._ddl_if = DDLIf(dialect, callable_, state)
         return self
 
-    def _should_execute(self, target, bind, **kw):
+    def _should_execute(
+        self,
+        target: Optional[Union[SchemaItem, str]],
+        bind: Optional[Connection],
+        **kw: Any,
+    ) -> bool:
         if self._ddl_if is None:
             return True
         else:
-            return self._ddl_if._should_execute(self, target, bind, **kw)
+            return self._ddl_if._should_execute(
+                self, target, bind, **kw  # type: ignore[arg-type]
+            )
 
-    def _invoke_with(self, bind):
+    def _invoke_with(self, bind: Connection) -> Optional[Result[Any]]:
         if self._should_execute(self.target, bind):
             return bind.execute(self)
+        return None
 
-    def __call__(self, target, bind, **kw):
+    def __call__(
+        self, target: SchemaItem, bind: Connection, **kw: Any
+    ) -> None:
         """Execute the DDL as a ddl_listener."""
 
         self.against(target)._invoke_with(bind)
 
-    def _generate(self):
+    def _generate(self) -> Self:
         s = self.__class__.__new__(self.__class__)
         s.__dict__ = self.__dict__.copy()
         return s
@@ -391,7 +412,12 @@ class DDL(ExecutableDDLElement):
 
     __visit_name__ = "ddl"
 
-    def __init__(self, statement, context=None):
+    statement: str
+    context: Dict[Any, Any]
+
+    def __init__(
+        self, statement: str, context: Optional[Dict[Any, Any]] = None
+    ) -> None:
         """Create a DDL statement.
 
         :param statement:
@@ -426,7 +452,7 @@ class DDL(ExecutableDDLElement):
         self.statement = statement
         self.context = context or {}
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         parts = [repr(self.statement)]
         if self.context:
             parts.append(f"context={self.context}")
@@ -455,11 +481,11 @@ class _CreateDropBase(ExecutableDDLElement, Generic[_SI]):
         self._ddl_if = getattr(element, "_ddl_if", None)
 
     @property
-    def stringify_dialect(self):  # type: ignore[override]
+    def stringify_dialect(self) -> str:  # type: ignore[override]
         assert not isinstance(self.element, str)
         return self.element.create_drop_stringify_dialect
 
-    def _create_rule_disable(self, compiler):
+    def _create_rule_disable(self, compiler: DDLCompiler) -> bool:
         """Allow disable of _create_rule using a callable.
 
         Pass to _create_rule using
@@ -596,7 +622,7 @@ class _TableViaSelect(TableCreateDDL, ExecutableDDLElement):
         schema: Optional[str] = None,
         temporary: bool = False,
         if_not_exists: bool = False,
-    ):
+    ) -> None:
         # Coerce selectable to a Select statement
         selectable = coercions.expect(roles.DMLSelectRole, selectable)
 
@@ -609,7 +635,7 @@ class _TableViaSelect(TableCreateDDL, ExecutableDDLElement):
         self._gen_table()
 
     @property
-    def element(self):  # type: ignore[override]
+    def element(self) -> Table:  # type: ignore[override]
         return self.table
 
     def to_metadata(self, metadata: MetaData, table: Table) -> Self:
@@ -640,10 +666,11 @@ class _TableViaSelect(TableCreateDDL, ExecutableDDLElement):
         else:
             metadata = self.metadata
 
+        columns = [Column(name, typ) for name, typ in column_name_type_pairs]
         self.table = Table(
             self.table_name,
             metadata,
-            *(Column(name, typ) for name, typ in column_name_type_pairs),
+            *columns,
             schema=self.schema,
             _creator_ddl=self,
         )
@@ -743,7 +770,7 @@ class CreateTableAs(DialectKWArgs, _TableViaSelect):
         temporary: bool = False,
         if_not_exists: bool = False,
         **dialect_kwargs: Any,
-    ):
+    ) -> None:
         self._validate_dialect_kwargs(dialect_kwargs)
         super().__init__(
             selectable=selectable,
@@ -878,7 +905,7 @@ class CreateView(DialectKWArgs, _TableViaSelect):
         or_replace: bool = False,
         materialized: bool = False,
         **dialect_kwargs: Any,
-    ):
+    ) -> None:
         self._validate_dialect_kwargs(dialect_kwargs)
         super().__init__(
             selectable=selectable,
@@ -1255,12 +1282,12 @@ class DropConstraintComment(_CreateDropBase["Constraint"]):
 
 
 class InvokeDDLBase(SchemaVisitor):
-    def __init__(self, connection, **kw):
+    def __init__(self, connection: Connection, **kw: Any) -> None:
         self.connection = connection
         assert not kw, f"Unexpected keywords: {kw.keys()}"
 
     @contextlib.contextmanager
-    def with_ddl_events(self, target, **kw):
+    def with_ddl_events(self, target: SchemaItem, **kw: Any) -> Iterator[None]:
         """helper context manager that will apply appropriate DDL events
         to a CREATE or DROP operation."""
 
@@ -1269,7 +1296,7 @@ class InvokeDDLBase(SchemaVisitor):
 
 class InvokeCreateDDLBase(InvokeDDLBase):
     @contextlib.contextmanager
-    def with_ddl_events(self, target, **kw):
+    def with_ddl_events(self, target: SchemaItem, **kw: Any) -> Iterator[None]:
         """helper context manager that will apply appropriate DDL events
         to a CREATE or DROP operation."""
 
@@ -1284,7 +1311,7 @@ class InvokeCreateDDLBase(InvokeDDLBase):
 
 class InvokeDropDDLBase(InvokeDDLBase):
     @contextlib.contextmanager
-    def with_ddl_events(self, target, **kw):
+    def with_ddl_events(self, target: SchemaItem, **kw: Any) -> Iterator[None]:
         """helper context manager that will apply appropriate DDL events
         to a CREATE or DROP operation."""
 
@@ -1353,13 +1380,15 @@ class _SchemaTableReflector:
         dialect: Dialect,
         connection: Connection,
         tables: typing_Sequence[Table] | None,
-    ):
+    ) -> None:
         self.dialect = dialect
         self.connection = connection
         self.tables = self._effective_tables = tables
         self._has_tables = {}
 
-    def _update_effective_tables(self, metadata):
+    def _update_effective_tables(
+        self, metadata: MetaData
+    ) -> typing_Sequence[Table]:
         if self.tables is not None:
             self._effective_tables = self.tables
         else:
@@ -1392,19 +1421,19 @@ class _SchemaTableReflector:
 class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
     def __init__(
         self,
-        dialect,
-        connection,
-        checkfirst=CheckFirst.NONE,
-        tables=None,
-        **kwargs,
-    ):
+        dialect: Dialect,
+        connection: Connection,
+        checkfirst: Union[bool, CheckFirst] = CheckFirst.NONE,
+        tables: Optional[typing_Sequence[Table]] = None,
+        **kwargs: Any,
+    ) -> None:
         InvokeCreateDDLBase.__init__(self, connection, **kwargs)
         _SchemaTableReflector.__init__(self, dialect, connection, tables)
         self.checkfirst = CheckFirst(checkfirst)
         self.preparer = dialect.identifier_preparer
-        self.memo = {}
+        self.memo: dict[str, set[Any]] = {}
 
-    def _can_create_table(self, table):
+    def _can_create_table(self, table: Table) -> bool:
         self.dialect.validate_identifier(table.name)
         effective_schema = self.connection.schema_for_object(table)
         if effective_schema:
@@ -1417,7 +1446,8 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
             table, effective_schema
         )
 
-    def _can_create_index(self, index):
+    def _can_create_index(self, index: Index) -> bool:
+        assert index.table is not None and index.name is not None
         effective_schema = self.connection.schema_for_object(index.table)
         if effective_schema:
             self.dialect.validate_identifier(effective_schema)
@@ -1431,7 +1461,7 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
             )
         )
 
-    def _can_create_sequence(self, sequence):
+    def _can_create_sequence(self, sequence: Sequence) -> bool:
         effective_schema = self.connection.schema_for_object(sequence)
 
         return self.dialect.supports_sequences and (
@@ -1444,7 +1474,7 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
             )
         )
 
-    def visit_metadata(self, metadata):
+    def visit_metadata(self, metadata: MetaData) -> None:
         tables = self._update_effective_tables(metadata)
 
         collection = sort_tables_and_constraints(
@@ -1481,11 +1511,13 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
 
     def visit_table(
         self,
-        table,
-        create_ok=False,
-        include_foreign_key_constraints=None,
-        _is_metadata_operation=False,
-    ):
+        table: Table,
+        create_ok: bool = False,
+        include_foreign_key_constraints: Optional[
+            typing_Sequence[ForeignKeyConstraint]
+        ] = None,
+        _is_metadata_operation: bool = False,
+    ) -> None:
         if not create_ok and not self._can_create_table(table):
             return
 
@@ -1536,7 +1568,9 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
                                 SetConstraintComment(constraint)
                             )
 
-    def visit_foreign_key_constraint(self, constraint):
+    def visit_foreign_key_constraint(
+        self, constraint: ForeignKeyConstraint
+    ) -> None:
         if not self.dialect.supports_alter:
             return
 
@@ -1545,13 +1579,15 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
                 self.connection
             )
 
-    def visit_sequence(self, sequence, create_ok=False):
+    def visit_sequence(
+        self, sequence: Sequence, create_ok: bool = False
+    ) -> None:
         if not create_ok and not self._can_create_sequence(sequence):
             return
         with self.with_ddl_events(sequence):
             CreateSequence(sequence)._invoke_with(self.connection)
 
-    def visit_index(self, index, create_ok=False):
+    def visit_index(self, index: Index, create_ok: bool = False) -> None:
         if not create_ok and not self._can_create_index(index):
             return
         with self.with_ddl_events(index):
@@ -1561,19 +1597,19 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
 class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
     def __init__(
         self,
-        dialect,
-        connection,
-        checkfirst=CheckFirst.NONE,
-        tables=None,
-        **kwargs,
-    ):
+        dialect: Dialect,
+        connection: Connection,
+        checkfirst: Union[bool, CheckFirst] = CheckFirst.NONE,
+        tables: Optional[typing_Sequence[Table]] = None,
+        **kwargs: Any,
+    ) -> None:
         InvokeDropDDLBase.__init__(self, connection, **kwargs)
         _SchemaTableReflector.__init__(self, dialect, connection, tables)
         self.checkfirst = CheckFirst(checkfirst)
         self.preparer = dialect.identifier_preparer
-        self.memo = {}
+        self.memo: dict[str, set[Any]] = {}
 
-    def visit_metadata(self, metadata):
+    def visit_metadata(self, metadata: MetaData) -> None:
         tables = self._update_effective_tables(metadata)
 
         try:
@@ -1648,7 +1684,7 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
             for seq in seq_coll:
                 self.traverse_single(seq, drop_ok=seq.column is None)
 
-    def _can_drop_table(self, table):
+    def _can_drop_table(self, table: Table) -> bool:
         self.dialect.validate_identifier(table.name)
         effective_schema = self.connection.schema_for_object(table)
         if effective_schema:
@@ -1661,7 +1697,8 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
             table, effective_schema
         )
 
-    def _can_drop_index(self, index):
+    def _can_drop_index(self, index: Index) -> bool:
+        assert index.table is not None and index.name is not None
         effective_schema = self.connection.schema_for_object(index.table)
         if effective_schema:
             self.dialect.validate_identifier(effective_schema)
@@ -1675,7 +1712,7 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
             )
         )
 
-    def _can_drop_sequence(self, sequence):
+    def _can_drop_sequence(self, sequence: Sequence) -> bool:
         effective_schema = self.connection.schema_for_object(sequence)
         return self.dialect.supports_sequences and (
             (not self.dialect.sequences_optional or not sequence.optional)
@@ -1687,7 +1724,7 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
             )
         )
 
-    def visit_index(self, index, drop_ok=False):
+    def visit_index(self, index: Index, drop_ok: bool = False) -> None:
         if not drop_ok and not self._can_drop_index(index):
             return
 
@@ -1696,11 +1733,11 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
 
     def visit_table(
         self,
-        table,
-        drop_ok=False,
-        _is_metadata_operation=False,
-        _ignore_sequences=(),
-    ):
+        table: Table,
+        drop_ok: bool = False,
+        _is_metadata_operation: bool = False,
+        _ignore_sequences: typing_Sequence[Sequence] = (),
+    ) -> None:
         if not drop_ok and not self._can_drop_table(table):
             return
 
@@ -1729,13 +1766,17 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
                 ):
                     self.traverse_single(column.default)
 
-    def visit_foreign_key_constraint(self, constraint):
+    def visit_foreign_key_constraint(
+        self, constraint: ForeignKeyConstraint
+    ) -> None:
         if not self.dialect.supports_alter:
             return
         with self.with_ddl_events(constraint):
             DropConstraint(constraint)._invoke_with(self.connection)
 
-    def visit_sequence(self, sequence, drop_ok=False):
+    def visit_sequence(
+        self, sequence: Sequence, drop_ok: bool = False
+    ) -> None:
         if not drop_ok and not self._can_drop_sequence(sequence):
             return
         with self.with_ddl_events(sequence):
@@ -1743,7 +1784,7 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
 
 
 def sort_tables(
-    tables: Iterable[TableClause],
+    tables: typing_Sequence[Table],
     skip_fn: Optional[Callable[[ForeignKeyConstraint], bool]] = None,
     extra_dependencies: Optional[
         typing_Sequence[Tuple[TableClause, TableClause]]
@@ -1803,9 +1844,9 @@ def sort_tables(
     if skip_fn is not None:
         fixed_skip_fn = skip_fn
 
-        def _skip_fn(fkc):
+        def _skip_fn(fkc: ForeignKeyConstraint) -> Optional[bool]:
             for fk in fkc.elements:
-                if fixed_skip_fn(fk):
+                if fixed_skip_fn(fk):  # type: ignore[arg-type]
                     return True
             else:
                 return None
@@ -1827,8 +1868,15 @@ def sort_tables(
 
 @util.preload_module("sqlalchemy.sql.schema")
 def sort_tables_and_constraints(
-    tables, filter_fn=None, extra_dependencies=None, _warn_for_cycles=False
-):
+    tables: typing_Sequence[Table],
+    filter_fn: Optional[
+        Callable[[ForeignKeyConstraint], Optional[bool]]
+    ] = None,
+    extra_dependencies: Optional[
+        typing_Sequence[Tuple[TableClause, TableClause]]
+    ] = None,
+    _warn_for_cycles: bool = False,
+) -> List[Tuple[Optional[Table], Collection[ForeignKeyConstraint]]]:
     """Sort a collection of :class:`_schema.Table`  /
     :class:`_schema.ForeignKeyConstraint`
     objects.
@@ -1871,13 +1919,13 @@ def sort_tables_and_constraints(
 
 
     """
-    Table = util.preloaded.sql_schema.Table
+    _Table = util.preloaded.sql_schema.Table
 
-    fixed_dependencies = set()
-    mutable_dependencies = set()
+    fixed_dependencies: set[Tuple[Table, Table]] = set()
+    mutable_dependencies: set[Tuple[Table, Table]] = set()
 
     if extra_dependencies is not None:
-        fixed_dependencies.update(extra_dependencies)
+        fixed_dependencies.update(extra_dependencies)  # type: ignore[arg-type]
 
     remaining_fkcs = set()
     for table in tables:
@@ -1908,7 +1956,7 @@ def sort_tables_and_constraints(
                 include_crud=True,
             ):
                 if (
-                    isinstance(selected_table, Table)
+                    isinstance(selected_table, _Table)
                     and selected_table.metadata is table.metadata
                 ):
                     fixed_dependencies.add((selected_table, table))
