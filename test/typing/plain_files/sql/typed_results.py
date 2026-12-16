@@ -204,7 +204,7 @@ def t_ambiguous_result_type_two() -> None:
     assert_type(stmt, Select[Any])
     result = session.execute(stmt)
 
-    assert_type(result, Result[Unpack[tuple[Any, ...]]])
+    assert_type(result, Result[Any])
 
 
 def t_aliased() -> None:
@@ -630,29 +630,29 @@ def test_outerjoin_10173() -> None:
 def test_13091() -> None:
     with e.connect() as conn:
         stmt = select(t_user.c.id)
-        assert_type(stmt, Select[Unpack[Tuple[Any, ...]]])
+        assert_type(stmt, Select[Any])
         result = conn.execute(stmt)
 
-        assert_type(result, CursorResult[Unpack[Tuple[Any, ...]]])
+        assert_type(result, CursorResult[Any])
         data1 = result.scalar()
         assert_type(data1, Any | None)
 
         data2 = conn.scalar(stmt)
-        assert_type(data2, Any | None)
+        assert_type(data2, Any)
 
 
 async def async_test_13091() -> None:
     async with ae.connect() as conn:
         stmt = select(t_user.c.id)
-        assert_type(stmt, Select[Unpack[Tuple[Any, ...]]])
+        assert_type(stmt, Select[Any])
         result = await conn.execute(stmt)
 
-        assert_type(result, CursorResult[Unpack[Tuple[Any, ...]]])
+        assert_type(result, CursorResult[Any])
         data1 = result.scalar()
         assert_type(data1, Any | None)
 
         data2 = await conn.scalar(stmt)
-        assert_type(data2, Any | None)
+        assert_type(data2, Any)
 
 
 def test_13091_2(

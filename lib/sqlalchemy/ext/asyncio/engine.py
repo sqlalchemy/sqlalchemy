@@ -311,7 +311,10 @@ class AsyncConnection(  # type: ignore[misc]
 
         """
 
-        return await greenlet_spawn(getattr, self._proxied, "connection")
+        conn: PoolProxiedConnection = await greenlet_spawn(
+            getattr, self._proxied, "connection"
+        )
+        return conn
 
     @util.ro_non_memoized_property
     def info(self) -> _InfoType:

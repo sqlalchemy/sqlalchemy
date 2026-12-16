@@ -120,9 +120,8 @@ _T = TypeVar("_T")
 _T_co = TypeVar("_T_co", bound=Any, covariant=True)
 
 
-_AllPendingType = Sequence[
-    Tuple[Optional["InstanceState[Any]"], Optional[object]]
-]
+_PendingStateEntry = Tuple[Optional["InstanceState[Any]"], Optional[object]]
+_AllPendingType = Sequence[_PendingStateEntry]
 
 
 _UNKNOWN_ATTR_KEY = object()
@@ -1410,7 +1409,7 @@ class _ScalarObjectAttributeImpl(_ScalarAttributeImpl):
         else:
             return []
 
-        ret: _AllPendingType
+        ret: List[_PendingStateEntry]
 
         # can't use __hash__(), can't use __eq__() here
         if (

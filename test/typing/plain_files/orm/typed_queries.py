@@ -346,19 +346,14 @@ def t_select_w_core_selectables() -> None:
 
     s2 = select(User.id, s1.c.name)
 
-    # this one unfortunately is not working in mypy.
-    # pylance gets the correct type
-    #   EXPECTED_TYPE: Select[tuple[int, Any]]
-    # when experimenting with having a separate TypedSelect class for typing,
-    # mypy would downgrade to Any rather than picking the basemost type.
-    # with typing integrated into Select etc. we can at least get a Select
-    # object back.
-    assert_type(s2, Select[Unpack[tuple[Any, ...]]])
+    # mypy prior to 2.5 could not resolve this and returned
+    # Select[*tuple[Any, ...]]; mypy 2.5 and pylance get the correct type
+    assert_type(s2, Select[int, Any])
 
-    # so a fully explicit type may be given
-    s2_typed: Select[tuple[int, str]] = select(User.id, s1.c.name)
+    # a fully explicit type may also be given
+    s2_typed: Select[int, str] = select(User.id, s1.c.name)
 
-    assert_type(s2_typed, Select[tuple[int, str]])
+    assert_type(s2_typed, Select[int, str])
 
     # plain FromClause etc we at least get Select
     s3 = select(s1)

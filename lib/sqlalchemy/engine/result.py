@@ -29,13 +29,13 @@ from typing import overload
 from typing import Sequence
 from typing import Tuple
 from typing import TYPE_CHECKING
+from typing import TypeVar
 from typing import Union
 
 from ._result_cy import _InterimRowType
 from ._result_cy import _NO_ROW as _NO_ROW
 from ._result_cy import _R as _R
 from ._result_cy import _RowData
-from ._result_cy import _T
 from ._result_cy import _UniqueFilterType as _UniqueFilterType
 from ._result_cy import BaseResultInternal
 from ._util_cy import tuplegetter as tuplegetter
@@ -78,6 +78,7 @@ _KeyMapRecType = Any
 _KeyMapType = Mapping[_KeyType, _KeyMapRecType]
 
 
+_T = TypeVar("_T")
 _Ts = TypeVarTuple("_Ts")
 
 

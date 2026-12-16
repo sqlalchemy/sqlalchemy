@@ -4,8 +4,6 @@ import asyncio
 from typing import Any
 from typing import assert_type
 from typing import List
-from typing import Tuple
-from typing import Unpack
 
 from sqlalchemy import Column
 from sqlalchemy import create_engine
@@ -203,26 +201,26 @@ async def async_test_exec_options() -> None:
 def test_13091() -> None:
     session = Session()
     stmt = select(user_table.c.id)
-    assert_type(stmt, Select[Unpack[Tuple[Any, ...]]])
+    assert_type(stmt, Select[Any])
     result = session.execute(stmt)
 
-    assert_type(result, Result[Unpack[Tuple[Any, ...]]])
+    assert_type(result, Result[Any])
     data1 = result.scalar()
     assert_type(data1, Any | None)
 
     data2 = session.scalar(stmt)
-    assert_type(data2, Any | None)
+    assert_type(data2, Any)
 
 
 async def async_test_13091() -> None:
     session = AsyncSession()
     stmt = select(user_table.c.id)
-    assert_type(stmt, Select[Unpack[Tuple[Any, ...]]])
+    assert_type(stmt, Select[Any])
     result = await session.execute(stmt)
 
-    assert_type(result, Result[Unpack[Tuple[Any, ...]]])
+    assert_type(result, Result[Any])
     data1 = result.scalar()
     assert_type(data1, Any | None)
 
     data2 = await session.scalar(stmt)
-    assert_type(data2, Any | None)
+    assert_type(data2, Any)

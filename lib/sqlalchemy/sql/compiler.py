@@ -143,6 +143,7 @@ if typing.TYPE_CHECKING:
     from .type_api import UserDefinedType
     from .visitors import Visitable
     from ..engine.cursor import CursorResultMetaData
+    from ..engine.interfaces import _CoreMultiExecuteParams
     from ..engine.interfaces import _CoreSingleExecuteParams
     from ..engine.interfaces import _DBAPIAnyExecuteParams
     from ..engine.interfaces import _DBAPIMultiExecuteParams
@@ -6105,10 +6106,8 @@ class SQLCompiler(Compiled):
                 ),
             )
 
-        batches = cast("List[Sequence[Any]]", list(parameters))
-        compiled_batches = cast(
-            "List[Sequence[Any]]", list(compiled_parameters)
-        )
+        batches: List[_DBAPISingleExecuteParams] = list(parameters)
+        compiled_batches = list(compiled_parameters)
 
         processed_setinputsizes: Optional[_GenericSetInputSizesType] = None
         batchnum = 1
@@ -6129,6 +6128,9 @@ class SQLCompiler(Compiled):
         expand_pos_lower_index = expand_pos_upper_index = 0
 
         if not self.positional:
+            if TYPE_CHECKING:
+                parameters = cast(_CoreMultiExecuteParams, parameters)
+
             if self.escaped_bind_names:
                 escaped_bind_names = self.escaped_bind_names
             else:
@@ -6160,6 +6162,7 @@ class SQLCompiler(Compiled):
                 for _, _, _, bind_keys in insert_crud_params
                 for key in bind_keys
             )
+
             base_parameters = {
                 key: parameters[0][key]
                 for key in all_keys.difference(keys_to_replace)
@@ -6237,19 +6240,25 @@ class SQLCompiler(Compiled):
             if self.positional:
                 num_ins_params = imv.num_positional_params_counted
 
+                positional_batch = cast("Sequence[Sequence[Any]]", batch)
+
                 batch_iterator: Iterable[Sequence[Any]]
                 extra_params_left: Sequence[Any]
                 extra_params_right: Sequence[Any]
 
-                if num_ins_params == len(batch[0]):
+                if num_ins_params == len(positional_batch[0]):
                     extra_params_left = extra_params_right = ()
-                    batch_iterator = batch
+                    batch_iterator = positional_batch
                 else:
-                    extra_params_left = batch[0][:expand_pos_lower_index]
-                    extra_params_right = batch[0][expand_pos_upper_index:]
+                    extra_params_left = positional_batch[0][
+                        :expand_pos_lower_index
+                    ]
+                    extra_params_right = positional_batch[0][
+                        expand_pos_upper_index:
+                    ]
                     batch_iterator = (
                         b[expand_pos_lower_index:expand_pos_upper_index]
-                        for b in batch
+                        for b in positional_batch
                     )
 
                 if imv.embed_values_counter:
@@ -6307,7 +6316,9 @@ class SQLCompiler(Compiled):
                 replaced_values_clauses = []
                 replaced_parameters = base_parameters.copy()
 
-                for i, param in enumerate(batch):
+                named_batch = cast("Sequence[Mapping[str, Any]]", batch)
+
+                for i, param in enumerate(named_batch):
                     fmv = formatted_values_clause.replace(
                         "__[EXECMANY_INDEX]", f"__{i}"
                     )

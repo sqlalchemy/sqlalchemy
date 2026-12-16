@@ -191,9 +191,9 @@ class BaseHasCacheKey:
                             ),
                         )
                     elif kind == _PY_METHOD:
-                        py_method = element  # type: ignore[assignment]
+                        py_method = element  # type: ignore[assignment,unused-ignore]  # noqa: E501
                         result.extend(
-                            py_method.meth(  # type: ignore[operator]
+                            py_method.meth(  # type: ignore[operator,unused-ignore]  # noqa: E501
                                 py_method.name, obj, self, am, bindparams
                             )
                         )

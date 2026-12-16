@@ -1709,7 +1709,7 @@ class Table(
                 f"Table '{self.description}' already exists within the given "
                 "MetaData - not copying."
             )
-            return metadata.tables[key]
+            return metadata.tables[key]  # type: ignore[return-value]
 
         args = []
         for col in self.columns:
@@ -2787,7 +2787,7 @@ class Column(DialectKWArgs, SchemaItem, ColumnClause[_T], Named[_T]):
         if isinstance(type_, SchemaEventTarget):
             type_ = type_.copy(**kw)
 
-        c = self._constructor(
+        c: Column[Any] = self._constructor(
             name=self.name,
             type_=type_,
             key=self.key,
@@ -6520,7 +6520,7 @@ class MetaData(HasSchemaAttr):
 
         """
         return ddl.sort_tables(
-            sorted(self.tables.values(), key=lambda t: t.key)  # type: ignore[attr-defined]  # noqa: E501
+            sorted(self.tables.values(), key=lambda t: t.key)  # type: ignore[attr-defined,unused-ignore]  # noqa: E501
         )
 
     # overload needed to work around mypy this mypy
