@@ -4,12 +4,14 @@ from tempfile import mkstemp
 import threading
 
 from sqlalchemy import event
+from sqlalchemy import exc
 from sqlalchemy import testing
 from sqlalchemy import text
 from sqlalchemy.testing import async_test
 from sqlalchemy.testing import config
 from sqlalchemy.testing import eq_
 from sqlalchemy.testing import expect_raises
+from sqlalchemy.testing import expect_raises_message
 from sqlalchemy.testing import fixtures
 from sqlalchemy.testing import is_true
 from sqlalchemy.testing import mock
@@ -149,5 +151,54 @@ class AiosqliteTest(fixtures.TestBase):
             await conn.run_sync(go)
 
         eq_(closes, [True] if closed else [])
+
+        await engine.dispose()
+
+    @testing.variation("use_file", [True, False])
+    @testing.variation("method", ["commit", "rollback", "close"])
+    @async_test
+    async def test_closed_driver_connection_is_disconnect(
+        self, async_testing_engine, file_engine, use_file, method
+    ):
+        """commit() and rollback() on a closed aiosqlite connection raise
+        a disconnect error and invalidate the connection, rather than
+        silently passing and returning the closed connection to the
+        pool.  #13863"""
+
+        if use_file:
+            engine = file_engine
+        else:
+            engine = async_testing_engine()
+
+        invalidated = []
+
+        @event.listens_for(engine.sync_engine, "invalidate")
+        def invalidate(dbapi_connection, connection_record, exception):
+            invalidated.append(exception)
+
+        conn = await engine.connect()
+        await conn.execute(text("select 1"))
+
+        raw_conn = await conn.get_raw_connection()
+        await raw_conn.driver_connection.close()
+
+        with expect_raises_message(
+            exc.OperationalError, "no active connection"
+        ):
+            if method.commit:
+                await conn.commit()
+            elif method.rollback:
+                await conn.rollback()
+            elif method.close:
+                # close() with a transaction in progress emits rollback()
+                await conn.close()
+            else:
+                method.fail()
+
+        eq_(len(invalidated), 1)
+        await conn.close()
+
+        async with engine.connect() as conn:
+            eq_(await conn.scalar(text("select 1")), 1)
 
         await engine.dispose()

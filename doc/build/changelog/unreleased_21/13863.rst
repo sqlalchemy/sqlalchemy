@@ -1,0 +1,12 @@
+.. change::
+    :tags: bug, sqlite
+    :tickets: 13863
+
+    Fixed regression in the aiosqlite dialect where calling ``commit()`` or
+    ``rollback()`` on a connection whose underlying aiosqlite connection had
+    been closed would silently do nothing, rather than raising
+    ``OperationalError``.  This caused uncommitted data to be lost without an
+    error, and also prevented the pool from detecting the disconnect and
+    invalidating the connection, so that the closed connection would be
+    returned to the pool and fail on its next use.  The behavior now matches
+    that of SQLAlchemy 2.0.

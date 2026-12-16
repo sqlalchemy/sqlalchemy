@@ -223,14 +223,6 @@ class AsyncAdapt_aiosqlite_connection(
         except Exception as error:
             self._handle_exception(error)
 
-    def rollback(self) -> None:
-        if self._connection._connection:
-            super().rollback()
-
-    def commit(self) -> None:
-        if self._connection._connection:
-            super().commit()
-
     def close(self) -> None:
         try:
             await_(self._connection.close())
