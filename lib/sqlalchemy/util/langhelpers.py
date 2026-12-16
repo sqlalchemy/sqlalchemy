@@ -757,7 +757,7 @@ def generic_repr(
     vargs = None
     for i, insp in enumerate(to_inspect):
         try:
-            spec = compat.inspect_getfullargspec(insp.__init__)
+            spec = compat.inspect_getfullargspec(insp.__init__)  # type: ignore[misc]  # noqa: E501
         except TypeError:
             continue
         else:

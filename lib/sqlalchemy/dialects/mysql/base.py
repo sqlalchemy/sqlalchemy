@@ -3048,7 +3048,7 @@ class MySQLDialect(default.DefaultDialect):
         raise NotImplementedError()
 
     def _get_default_schema_name(self, connection: Connection) -> str:
-        return connection.exec_driver_sql("SELECT DATABASE()").scalar()  # type: ignore[return-value]  # noqa: E501
+        return connection.exec_driver_sql("SELECT DATABASE()").scalar()  # type: ignore[no-any-return]  # noqa: E501
 
     @reflection.cache
     def has_table(

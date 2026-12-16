@@ -301,7 +301,10 @@ class AsyncResult(_WithKeys, AsyncCommon[Row[_TP]]):
             :meth:`_asyncio.AsyncResult.one`
 
         """
-        return await greenlet_spawn(self._only_one_row, False, False, False)
+        row: Optional[Row[_TP]] = await greenlet_spawn(
+            self._only_one_row, False, False, False
+        )
+        return row
 
     async def one_or_none(self) -> Optional[Row[_TP]]:
         """Return at most one result or raise an exception.
@@ -324,7 +327,10 @@ class AsyncResult(_WithKeys, AsyncCommon[Row[_TP]]):
             :meth:`_asyncio.AsyncResult.one`
 
         """
-        return await greenlet_spawn(self._only_one_row, True, False, False)
+        row: Optional[Row[_TP]] = await greenlet_spawn(
+            self._only_one_row, True, False, False
+        )
+        return row
 
     @overload
     async def scalar_one(self: AsyncResult[Tuple[_T]]) -> _T: ...
@@ -399,7 +405,10 @@ class AsyncResult(_WithKeys, AsyncCommon[Row[_TP]]):
             :meth:`_asyncio.AsyncResult.scalar_one`
 
         """
-        return await greenlet_spawn(self._only_one_row, True, True, False)
+        row: Row[_TP] = await greenlet_spawn(
+            self._only_one_row, True, True, False
+        )
+        return row
 
     @overload
     async def scalar(self: AsyncResult[Tuple[_T]]) -> Optional[_T]: ...

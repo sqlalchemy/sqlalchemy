@@ -751,7 +751,7 @@ class RelationshipProperty(
                 if self.property.direction in [ONETOMANY, MANYTOMANY]:
                     return ~self._criterion_exists()
                 else:
-                    return _orm_annotate(
+                    return _orm_annotate(  # type: ignore[no-any-return]
                         self.property._optimized_compare(
                             None, adapt_source=self.adapter
                         )
@@ -762,7 +762,7 @@ class RelationshipProperty(
                     "use contains() to test for membership."
                 )
             else:
-                return _orm_annotate(
+                return _orm_annotate(  # type: ignore[no-any-return]
                     self.property._optimized_compare(
                         other, adapt_source=self.adapter
                     )
@@ -1141,7 +1141,7 @@ class RelationshipProperty(
             """
             if other is None or isinstance(other, expression.Null):
                 if self.property.direction == MANYTOONE:
-                    return _orm_annotate(
+                    return _orm_annotate(  # type: ignore[no-any-return]
                         ~self.property._optimized_compare(
                             None, adapt_source=self.adapter
                         )

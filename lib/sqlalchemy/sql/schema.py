@@ -2504,7 +2504,7 @@ class Column(DialectKWArgs, SchemaItem, ColumnClause[_T]):
         if isinstance(type_, SchemaEventTarget):
             type_ = type_.copy(**kw)
 
-        c = self._constructor(
+        c: Column[Any] = self._constructor(
             name=self.name,
             type_=type_,
             key=self.key,
@@ -3243,7 +3243,7 @@ class ForeignKey(DialectKWArgs, SchemaItem):
                 )
 
         elif hasattr(self._colspec, "__clause_element__"):
-            _column = self._colspec.__clause_element__()
+            _column = cast("Column[Any]", self._colspec.__clause_element__())
             return _column
         else:
             _column = self._colspec
@@ -5683,7 +5683,7 @@ class MetaData(HasSchemaAttr):
 
         """
         return ddl.sort_tables(
-            sorted(self.tables.values(), key=lambda t: t.key)  # type: ignore
+            sorted(self.tables.values(), key=lambda t: t.key)  # type: ignore[attr-defined,unused-ignore]  # noqa: E501
         )
 
     # overload needed to work around mypy this mypy
