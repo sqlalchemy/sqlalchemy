@@ -8383,7 +8383,9 @@ class IdentifierPreparer:
         else:
             return ident
 
-    def format_collation(self, collation_name, collation_schema=None):
+    def format_collation(
+        self, collation_name: str, collation_schema: Optional[str] = None
+    ) -> str:
         if self.quote_case_sensitive_collations:
             name = self.quote(collation_name)
         else:

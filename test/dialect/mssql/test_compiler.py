@@ -1,3 +1,5 @@
+import re
+
 from sqlalchemy import bindparam
 from sqlalchemy import Column
 from sqlalchemy import Computed
@@ -35,6 +37,7 @@ from sqlalchemy.testing import assert_raises_message
 from sqlalchemy.testing import AssertsCompiledSQL
 from sqlalchemy.testing import eq_
 from sqlalchemy.testing import eq_ignore_whitespace
+from sqlalchemy.testing import expect_raises_message
 from sqlalchemy.testing import fixtures
 from sqlalchemy.testing import is_
 from sqlalchemy.testing import resolve_lambda
@@ -121,6 +124,51 @@ class CompileTest(fixtures.TestBase, AssertsCompiledSQL):
             "ORDER BY sometable.somecolumn COLLATE "
             "Latin1_General_CS_AS_KS_WS_CI ASC",
         )
+
+    @testing.combinations(("expression",), ("ddl",), argnames="construct")
+    @testing.combinations(
+        ("Latin1_General_CI_AS",),
+        ("SQL_Latin1_General_CP1_CI_AS",),
+        ("database_default",),
+        argnames="collation",
+    )
+    def test_collation_name(self, construct, collation):
+        m = MetaData()
+        if construct == "expression":
+            t = Table("t", m, Column("x", String))
+            self.assert_compile(
+                select(t.c.x.collate(collation)),
+                f"SELECT t.x COLLATE {collation} AS anon_1 FROM t",
+            )
+        else:
+            t = Table("t", m, Column("x", String(50, collation=collation)))
+            self.assert_compile(
+                schema.CreateTable(t),
+                f"CREATE TABLE t (x VARCHAR(50) COLLATE {collation} NULL)",
+            )
+
+    @testing.combinations(("expression",), ("ddl",), argnames="construct")
+    @testing.combinations(
+        ("not a collation",),
+        ("Latin1_General_CI_AS NOT NULL",),
+        ("[Latin1_General_CI_AS]",),
+        ("Latin1-General",),
+        argnames="collation",
+    )
+    def test_collation_name_invalid(self, construct, collation):
+        m = MetaData()
+        if construct == "expression":
+            t = Table("t", m, Column("x", String))
+            stmt = select(t.c.x.collate(collation))
+        else:
+            t = Table("t", m, Column("x", String(50, collation=collation)))
+            stmt = schema.CreateTable(t)
+
+        with expect_raises_message(
+            exc.CompileError,
+            re.escape(f"Invalid collation name {collation!r} for SQL Server"),
+        ):
+            stmt.compile(dialect=mssql.dialect())
 
     @testing.combinations(
         (

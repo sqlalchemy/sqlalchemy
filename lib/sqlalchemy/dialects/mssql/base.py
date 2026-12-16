@@ -398,6 +398,13 @@ CREATE TABLE statement for this column will yield:
 
     login VARCHAR(32) COLLATE Latin1_General_CI_AS NULL
 
+SQL Server does not accept a quoted collation name, so the name is rendered
+as given, both in DDL and with :meth:`_sql.ColumnOperators.collate`.  A
+collation name that contains characters other than letters, digits and
+underscores raises :class:`.CompileError`.
+
+.. versionchanged:: 2.1.11 Collation names are validated when rendered.
+
 LIMIT/OFFSET Support
 --------------------
 
@@ -1682,7 +1689,11 @@ class MSTypeCompiler(compiler.GenericTypeCompiler):
         """
 
         if getattr(type_, "collation", None):
-            collation = "COLLATE %s" % type_.collation
+            collation = "COLLATE %s" % (
+                self.dialect.identifier_preparer.format_collation(
+                    type_.collation
+                )
+            )
         else:
             collation = None
 
@@ -2913,6 +2924,9 @@ class MSDDLCompiler(compiler.DDLCompiler):
         return text
 
 
+_collation_name = re.compile(r"[A-Za-z0-9_]+")
+
+
 class MSIdentifierPreparer(compiler.IdentifierPreparer):
     reserved_words = RESERVED_WORDS
 
@@ -2929,6 +2943,18 @@ class MSIdentifierPreparer(compiler.IdentifierPreparer):
 
     def _unescape_identifier(self, value):
         return value.replace("]]", "]")
+
+    def format_collation(self, collation_name, collation_schema=None):
+        # SQL Server does not accept a quoted collation name (#4154), so
+        # the name is rendered as is; validate it instead, as SQL Server
+        # collation names consist of letters, digits and underscores only
+        if not _collation_name.fullmatch(collation_name):
+            raise exc.CompileError(
+                f"Invalid collation name {collation_name!r} for SQL Server; "
+                "collation names may contain only letters, digits and "
+                "underscores"
+            )
+        return super().format_collation(collation_name, collation_schema)
 
     def quote_schema(self, schema):
         """Prepare a quoted table and schema name."""
