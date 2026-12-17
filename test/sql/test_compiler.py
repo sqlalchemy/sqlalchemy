@@ -8880,3 +8880,70 @@ class OrderByListTest(fixtures.TestBase, AssertsCompiledSQL):
             "SELECT :param_1 AS anon_1 ORDER BY x DESC NULLS FIRST, "
             "y DESC NULLS FIRST",
         )
+
+
+class PositionalPlaceholderTest(fixtures.TestBase, AssertsCompiledSQL):
+    def _make_dialect(self, paramstyle: str):
+        dialect = default.DefaultDialect()
+        dialect.paramstyle = paramstyle
+        dialect.positional = True
+        return dialect
+
+    @testing.combinations(
+        ("qmark", "?"),
+        ("format", "%s"),
+        ("numeric", ":1"),
+        ("numeric_dollar", "$1"),
+        argnames="paramstyle,placeholder",
+    )
+    def test_quoted_label_with_pyformat_text(self, paramstyle, placeholder):
+        users = table("users", column("id"), column("name"))
+        stmt = select(users.c.name.label("col_%(id_1)s")).where(
+            users.c.id == 1
+        )
+        self.assert_compile(
+            stmt,
+            f'SELECT users.name AS "col_%(id_1)s" '
+            f"FROM users WHERE users.id = {placeholder}",
+            dialect=self._make_dialect(paramstyle),
+        )
+
+    @testing.combinations(
+        ("qmark", "?", "?"),
+        ("numeric_dollar", "$1", "$2"),
+        argnames="paramstyle,ph1,ph2",
+    )
+    def test_inline_literal_with_pyformat_text(self, paramstyle, ph1, ph2):
+        users = table("users", column("id"), column("name"))
+        stmt = select(users.c.id).where(
+            users.c.name.like("%(id_1)s", escape="%(id_1)s"),
+            users.c.id == 1,
+        )
+        self.assert_compile(
+            stmt,
+            f"SELECT users.id FROM users "
+            f"WHERE users.name LIKE {ph1} ESCAPE '%(id_1)s' "
+            f"AND users.id = {ph2}",
+            dialect=self._make_dialect(paramstyle),
+        )
+
+    def test_sqlite_execution_with_pyformat_text(self):
+        from sqlalchemy import create_engine
+
+        users = table("users", column("id"), column("name"))
+        stmt = select(users.c.name.label("col_%(id_1)s")).where(
+            users.c.id == 1
+        )
+        engine = create_engine("sqlite://")
+        try:
+            with engine.connect() as conn:
+                conn.exec_driver_sql(
+                    "CREATE TABLE users (id INTEGER, name VARCHAR)"
+                )
+                conn.exec_driver_sql(
+                    "INSERT INTO users (id, name) VALUES (1, 'alice')"
+                )
+                row = conn.execute(stmt).mappings().one()
+                assert row == {"col_%(id_1)s": "alice"}
+        finally:
+            engine.dispose()

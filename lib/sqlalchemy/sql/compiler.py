@@ -297,6 +297,7 @@ def _check_reserved_token(
 
 
 _pyformat_template = "%%(%(name)s)s"
+_positional_bind_template = "__[BIND_%(name)s]"
 BIND_TEMPLATES = {
     "pyformat": _pyformat_template,
     "qmark": "?",
@@ -1445,19 +1446,9 @@ class SQLCompiler(Compiled):
     ctes_recursive: bool
 
     _post_compile_pattern = re.compile(r"__\[POSTCOMPILE_(\S+?)(~~.+?~~)?\]")
-    _pyformat_pattern = re.compile(r"%\(([^)]+?)\)s")
+    _positional_bind_pattern = re.compile(r"__\[BIND_([^\]]+?)\]")
     _positional_pattern = re.compile(
-        f"{_pyformat_pattern.pattern}|{_post_compile_pattern.pattern}"
-    )
-
-    # variants of the above for dialects that double percent signs in
-    # literal text; a "%%" pair is matched first so that an escaped
-    # percent sign is never taken as the start of a bound parameter
-    _pct_escaped_pyformat_pattern = re.compile(
-        f"%%|{_pyformat_pattern.pattern}"
-    )
-    _pct_escaped_positional_pattern = re.compile(
-        f"%%|{_positional_pattern.pattern}"
+        f"{_positional_bind_pattern.pattern}|{_post_compile_pattern.pattern}"
     )
 
     _collect_params: Final[bool]
@@ -1543,7 +1534,7 @@ class SQLCompiler(Compiled):
                     "$" if dialect.paramstyle == "numeric_dollar" else ":"
                 )
 
-            self.compilation_bindtemplate = _pyformat_template
+            self.compilation_bindtemplate = _positional_bind_template
         else:
             self.compilation_bindtemplate = BIND_TEMPLATES[dialect.paramstyle]
 
@@ -1779,10 +1770,7 @@ class SQLCompiler(Compiled):
         else:
             reverse_escape = {}
 
-        if self.preparer._double_percents:
-            positional_pattern = self._pct_escaped_positional_pattern
-        else:
-            positional_pattern = self._positional_pattern
+        positional_pattern = self._positional_pattern
 
         def find_position(m: re.Match[str]) -> str:
             normal_bind = m.group(1)
@@ -1881,23 +1869,15 @@ class SQLCompiler(Compiled):
             }
             assert len(param_pos) == len_before
 
-        if self.preparer._double_percents:
-            pyformat_pattern = self._pct_escaped_pyformat_pattern
-        else:
-            pyformat_pattern = self._pyformat_pattern
-
-        # any match not in param_pos is an escaped percent sign or literal
-        # text that looks like a bound parameter
-        self.string = pyformat_pattern.sub(
+        # any match not in param_pos is a literal token
+        self.string = self._positional_bind_pattern.sub(
             lambda m: param_pos.get(m.group(1), m.group(0)), self.string
         )
 
         if self._insertmanyvalues:
-            single_values_expr = (
-                # format is ok here since single_values_expr includes only
-                # place-holders
-                self._insertmanyvalues.single_values_expr
-                % param_pos
+            single_values_expr = self._positional_bind_pattern.sub(
+                lambda m: param_pos[m.group(1)],
+                self._insertmanyvalues.single_values_expr,
             )
             insert_crud_params = [
                 (v[0], v[1], "%s", v[3])
@@ -2360,15 +2340,8 @@ class SQLCompiler(Compiled):
                     numeric_positiontup, self.next_numeric_pos
                 )
             }
-            if self.preparer._double_percents:
-                pyformat_pattern = self._pct_escaped_pyformat_pattern
-            else:
-                pyformat_pattern = self._pyformat_pattern
-
-            # only the expanded parameters are replaced; any other
-            # match is an escaped percent sign or literal text that looks
-            # like a bound parameter
-            statement = pyformat_pattern.sub(
+            # only the expanded parameters are replaced
+            statement = self._positional_bind_pattern.sub(
                 lambda m: param_pos.get(m.group(1), m.group(0)), statement
             )
             new_positiontup.extend(numeric_positiontup)
