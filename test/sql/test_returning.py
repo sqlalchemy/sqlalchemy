@@ -1444,7 +1444,12 @@ class InsertManyReturnDefaultsTest(fixtures.TablesTest):
             ],
         )
 
-        if connection.dialect.insert_null_pk_still_autoincrements:
+        # insertmanyvalues without sort_by_parameter_order returns the
+        # primary key even though it was passed.  see #13846
+        if (
+            connection.dialect.insert_null_pk_still_autoincrements
+            or connection.dialect.use_insertmanyvalues
+        ):
             eq_(
                 [row._mapping for row in result.returned_defaults_rows],
                 [

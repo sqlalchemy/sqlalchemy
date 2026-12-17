@@ -15,6 +15,7 @@ from sqlalchemy.testing import assert_raises
 from sqlalchemy.testing import AssertsCompiledSQL
 from sqlalchemy.testing import eq_
 from sqlalchemy.testing import expect_raises
+from sqlalchemy.testing import expect_raises_message
 from sqlalchemy.testing import fixtures
 from sqlalchemy.types import Integer
 from sqlalchemy.types import String
@@ -52,6 +53,35 @@ class OnConflictTest(fixtures.TablesTest):
             metadata,
             Column("id", Integer, primary_key=True),
             Column("data", SpecialType()),
+        )
+
+        Table(
+            "upsert_pk",
+            metadata,
+            Column(
+                "id",
+                Integer,
+                primary_key=True,
+                autoincrement=False,
+                default=lambda ctx: ord(ctx.get_current_parameters()["data"]),
+            ),
+            Column("data", String(20), nullable=False, unique=True),
+            Column("x", Integer),
+        )
+        Table(
+            "server_pk",
+            metadata,
+            Column(
+                "id",
+                Integer,
+                primary_key=True,
+                autoincrement=False,
+                server_default="5",
+            ),
+            Column(
+                "tenant_id", Integer, primary_key=True, autoincrement=False
+            ),
+            Column("data", String(20), nullable=False, unique=True),
         )
 
         users_xtra = Table(
@@ -616,6 +646,192 @@ class OnConflictTest(fixtures.TablesTest):
             conn.scalar(sql.select(bind_targets.c.data)),
             "new updated data processed",
         )
+
+    @testing.variation("action", ["do_nothing", "do_update"])
+    @testing.variation("executemany", [True, False])
+    @testing.variation("pk", ["explicit", "client_default"])
+    def test_return_defaults_pk(self, connection, action, executemany, pk):
+        """test #13840"""
+
+        upsert_pk = self.tables.upsert_pk
+        connection.execute(
+            upsert_pk.insert(),
+            [{"id": 7, "data": "a", "x": 1}, {"id": 8, "data": "b", "x": 1}],
+        )
+
+        if pk.explicit:
+            params = [
+                {"id": 90, "data": "b", "x": 5},
+                {"id": 91, "data": "c", "x": 5},
+                {"id": 92, "data": "a", "x": 5},
+                {"id": 93, "data": "d", "x": 5},
+            ]
+            new_c, new_d = 91, 93
+        elif pk.client_default:
+            # the column default generates "id" from "data"; the inserted
+            # rows "c" and "d" get 99 and 100
+            params = [
+                {"data": "b", "x": 5},
+                {"data": "c", "x": 5},
+                {"data": "a", "x": 5},
+                {"data": "d", "x": 5},
+            ]
+            new_c, new_d = 99, 100
+        else:
+            pk.fail()
+
+        stmt = insert(upsert_pk)
+        if action.do_nothing:
+            stmt = stmt.on_conflict_do_nothing(index_elements=["data"])
+            expected = [None, (new_c,), None, (new_d,)]
+        elif action.do_update:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["data"], set_={"x": stmt.excluded.x}
+            )
+            expected = [(8,), (new_c,), (7,), (new_d,)]
+        else:
+            action.fail()
+        stmt = stmt.return_defaults()
+
+        if executemany:
+            result = connection.execute(stmt, params)
+            eq_(
+                result.inserted_primary_key_rows,
+                [row for row in expected if row is not None],
+            )
+        else:
+            eq_(
+                [
+                    connection.execute(stmt, p).inserted_primary_key
+                    for p in params
+                ],
+                expected,
+            )
+
+    @testing.variation("executemany", [True, False])
+    def test_return_defaults_prefix_skips_rows(self, connection, executemany):
+        """test #13840, #13846; an INSERT that skips rows using a prefix,
+        rather than an upsert construct, reports primary keys for the rows
+        that were inserted"""
+
+        upsert_pk = self.tables.upsert_pk
+        connection.execute(upsert_pk.insert(), {"id": 7, "data": "a", "x": 1})
+
+        stmt = (
+            upsert_pk.insert()
+            .prefix_with("OR IGNORE")
+            .return_defaults(supplemental_cols=[upsert_pk.c.data])
+        )
+
+        if executemany:
+            result = connection.execute(
+                stmt,
+                [
+                    {"id": 90, "data": "a", "x": 5},
+                    {"id": 91, "data": "b", "x": 5},
+                ],
+            )
+
+            eq_(result.returned_defaults_rows, [("b", 91)])
+            eq_(result.inserted_primary_key_rows, [(91,)])
+        else:
+            # a single skipped row returns nothing, which accurately
+            # reports that nothing was inserted
+            result = connection.execute(stmt, {"id": 90, "data": "a", "x": 5})
+            eq_(result.inserted_primary_key, None)
+
+    def test_return_defaults_sorted_prefix_skips_rows(self, connection):
+        """test #13840; with sort_by_parameter_order, primary key values
+        given as parameters aren't in RETURNING, so when rows are skipped
+        they can't be matched to the rows"""
+
+        server_pk = self.tables.server_pk
+        connection.execute(server_pk.insert(), {"tenant_id": 7, "data": "a"})
+
+        result = connection.execute(
+            server_pk.insert()
+            .prefix_with("OR IGNORE")
+            .return_defaults(
+                supplemental_cols=[server_pk.c.data],
+                sort_by_parameter_order=True,
+            ),
+            [{"tenant_id": 90, "data": "a"}, {"tenant_id": 91, "data": "b"}],
+        )
+
+        # the statement itself succeeds and returns its rows
+        eq_(result.returned_defaults_rows, [(5, "b")])
+
+        with expect_raises_message(
+            exc.InvalidRequestError,
+            r"Can't determine inserted primary key values; the "
+            r"statement returned 1 row\(s\) from RETURNING for 2 "
+            r"parameter set\(s\)",
+        ):
+            result.inserted_primary_key_rows
+
+    @testing.variation("executemany", [True, False])
+    def test_return_defaults_pk_implicit_returning_disabled(
+        self, metadata, connection, executemany
+    ):
+        """test #13840; supplemental columns use RETURNING even when
+        implicit_returning is False"""
+
+        t = Table(
+            "upsert_no_implicit",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("data", String(20), nullable=False, unique=True),
+            Column("x", Integer),
+            implicit_returning=False,
+        )
+        t.create(connection)
+        connection.execute(
+            t.insert(),
+            [{"id": 7, "data": "a", "x": 1}, {"id": 8, "data": "b", "x": 1}],
+        )
+
+        stmt = insert(t)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["data"], set_={"x": stmt.excluded.x}
+        ).return_defaults(supplemental_cols=[t.c.data])
+
+        params = [{"data": "b", "x": 5}, {"data": "a", "x": 5}]
+        if executemany:
+            result = connection.execute(stmt, params)
+            eq_(result.inserted_primary_key_rows, [(8,), (7,)])
+        else:
+            eq_(
+                [
+                    connection.execute(stmt, p).inserted_primary_key
+                    for p in params
+                ],
+                [(8,), (7,)],
+            )
+
+    @testing.variation("sort_by_parameter_order", [True, False])
+    def test_return_defaults_executemany_no_lastrowid(
+        self, metadata, connection, sort_by_parameter_order
+    ):
+        """test #13846; cursor.lastrowid isn't used for an executemany that
+        uses RETURNING when implicit_returning is False"""
+
+        t = Table(
+            "no_implicit",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("data", String(20)),
+            implicit_returning=False,
+        )
+        t.create(connection)
+
+        result = connection.execute(
+            t.insert().return_defaults(
+                supplemental_cols=[t.c.data],
+                sort_by_parameter_order=bool(sort_by_parameter_order),
+            ),
+            [{"id": 5, "data": "a"}, {"id": 6, "data": "b"}],
+        )
+        eq_(result.inserted_primary_key_rows, [(5,), (6,)])
 
     @testing.variation("use_returning", [True, False])
     @testing.variation("bindtype", ["samename", "differentname", "fixed"])

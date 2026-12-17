@@ -1791,44 +1791,43 @@ class CursorResult(Result[Unpack[_Ts]]):
 
     @property
     def inserted_primary_key_rows(self) -> List[Optional[Any]]:
-        """Return the value of
-        :attr:`_engine.CursorResult.inserted_primary_key`
-        as a row contained within a list; some dialects may support a
-        multiple row form as well.
+        """Return the primary keys of the rows inserted by an INSERT statement,
+        as a list of rows.
 
-        .. note:: As indicated below, in current SQLAlchemy versions this
-           accessor is only useful beyond what's already supplied by
-           :attr:`_engine.CursorResult.inserted_primary_key` when using the
-           :ref:`postgresql_psycopg2` dialect.   Future versions hope to
-           generalize this feature to more dialects.
+        Each element is a :class:`_result.Row` in the same form as that of
+        :attr:`_engine.CursorResult.inserted_primary_key`.
 
-        This accessor is added to support dialects that offer the feature
-        that is currently implemented by the :ref:`psycopg2_executemany_mode`
-        feature, currently **only the psycopg2 dialect**, which provides
-        for many rows to be INSERTed at once while still retaining the
-        behavior of being able to return server-generated primary key values.
+        * For a **single row INSERT**, the list contains the same row as that
+          of :attr:`_engine.CursorResult.inserted_primary_key`.
 
-        * **When using the psycopg2 dialect, or other dialects that may support
-          "fast executemany" style inserts in upcoming releases** : When
-          invoking an INSERT statement while passing a list of rows as the
-          second argument to :meth:`_engine.Connection.execute`, this accessor
-          will then provide a list of rows, where each row contains the primary
-          key value for each row that was INSERTed.
+        * For an INSERT that's invoked with a **list of parameter sets** and
+          makes use of :meth:`_dml.UpdateBase.return_defaults`, on a backend
+          that supports RETURNING for this form, the list contains the primary
+          key of each row returned by the database.  This typically makes use
+          of the :ref:`engine_insertmanyvalues` feature, where the rows are
+          **not guaranteed to be in the order of the parameter sets** unless
+          :paramref:`_dml.UpdateBase.return_defaults.sort_by_parameter_order`
+          is also used; see :ref:`engine_insertmanyvalues_returning_order`.
+          For statements that may skip rows, such as "upsert" statements,
+          there may be fewer rows than parameter sets.
 
-        * **When using all other dialects / backends that don't yet support
-          this feature**: This accessor is only useful for **single row INSERT
-          statements**, and returns the same information as that of the
-          :attr:`_engine.CursorResult.inserted_primary_key` within a
-          single-element list. When an INSERT statement is executed in
-          conjunction with a list of rows to be INSERTed, the list will contain
-          one row per row inserted in the statement, however it will contain
-          ``None`` for any server-generated values.
-
-        Future releases of SQLAlchemy will further generalize the
-        "fast execution helper" feature of psycopg2 to suit other dialects,
-        thus allowing this accessor to be of more general use.
+        * For an INSERT that's invoked with a list of parameter sets and does
+          **not** use RETURNING, the list contains one row per parameter set,
+          with ``None`` for any server-generated values.
 
         .. versionadded:: 1.4
+
+        .. versionchanged:: 2.0  This accessor is now generally available for
+           multiple-row INSERT statements on all backends that support
+           RETURNING with the :ref:`engine_insertmanyvalues` feature or an
+           equivalent.  In the 1.4 series, this was supported only by the
+           psycopg2 dialect.
+
+        .. versionchanged:: 2.0.60, 2.1.11  Primary key values are now taken
+           from the rows returned by the database, rather than from the
+           parameters, for "upsert" statements as well as for
+           :ref:`engine_insertmanyvalues` statements that don't use
+           :paramref:`_dml.UpdateBase.return_defaults.sort_by_parameter_order`.
 
         .. seealso::
 
@@ -1953,13 +1952,38 @@ class CursorResult(Result[Unpack[_Ts]]):
     def returned_defaults_rows(
         self,
     ) -> Optional[Sequence[Row[Unpack[TupleAny]]]]:
-        """Return a list of rows each containing the values of default
-        columns that were fetched using
-        the :meth:`.ValuesBase.return_defaults` feature.
+        """Return a list of rows each containing the values of columns that
+        were fetched using the :meth:`.UpdateBase.return_defaults` feature.
 
-        The return value is a list of :class:`.Row` objects.
+        The return value is a list of :class:`.Row` objects, or ``None`` if
+        the statement did not make use of RETURNING.
+
+        The columns present in each row are those which were fetched from the
+        database for the statement.  For an INSERT, these are generally
+        columns for which no value was passed, such as those with
+        server-generated defaults, as well as any columns passed to
+        :paramref:`.UpdateBase.return_defaults.supplemental_cols`.  Primary
+        key columns may also be present, including when their values were
+        passed as parameters.
+
+        The specific columns present as well as their order are **not
+        guaranteed**, and may vary based on the statement, the parameters
+        passed and the database in use.  Columns should be accessed by name,
+        and not by position.  To receive a specific set of columns in a known
+        order, use :meth:`.UpdateBase.returning` instead.
 
         .. versionadded:: 1.4
+
+        .. versionchanged:: 2.0.60, 2.1.11  Primary key columns passed as
+           parameters are now included for "upsert" statements as well as for
+           :ref:`engine_insertmanyvalues` statements that don't use
+           :paramref:`.UpdateBase.return_defaults.sort_by_parameter_order`.
+
+        .. seealso::
+
+            :meth:`.UpdateBase.return_defaults`
+
+            :attr:`_engine.CursorResult.returned_defaults`
 
         """
         return self.context.returned_default_rows
@@ -2113,15 +2137,23 @@ class CursorResult(Result[Unpack[_Ts]]):
     @property
     def returned_defaults(self) -> Optional[Row[Unpack[TupleAny]]]:
         """Return the values of default columns that were fetched using
-        the :meth:`.ValuesBase.return_defaults` feature.
+        the :meth:`.UpdateBase.return_defaults` feature.
 
         The value is an instance of :class:`.Row`, or ``None``
-        if :meth:`.ValuesBase.return_defaults` was not used or if the
-        backend does not support RETURNING.
+        if :meth:`.UpdateBase.return_defaults` was not used or if the
+        backend does not support RETURNING.  See
+        :attr:`_engine.CursorResult.returned_defaults_rows` for notes on
+        which columns are present.
+
+        This accessor raises an error for a statement that was invoked with a
+        list of parameter sets; use
+        :attr:`_engine.CursorResult.returned_defaults_rows` instead.
 
         .. seealso::
 
-            :meth:`.ValuesBase.return_defaults`
+            :meth:`.UpdateBase.return_defaults`
+
+            :attr:`_engine.CursorResult.returned_defaults_rows`
 
         """
 

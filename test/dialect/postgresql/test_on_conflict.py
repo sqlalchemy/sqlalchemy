@@ -55,6 +55,20 @@ class OnConflictTest(fixtures.TablesTest, AssertsExecutionResults):
             Column("data", SpecialType()),
         )
 
+        Table(
+            "upsert_pk",
+            metadata,
+            Column(
+                "id",
+                Integer,
+                primary_key=True,
+                autoincrement=False,
+                default=lambda ctx: ord(ctx.get_current_parameters()["data"]),
+            ),
+            Column("data", String(20), nullable=False, unique=True),
+            Column("x", Integer),
+        )
+
         users_xtra = Table(
             "users_xtra",
             metadata,
@@ -908,6 +922,106 @@ class OnConflictTest(fixtures.TablesTest, AssertsExecutionResults):
                 (id4, "name4"),
             ],
         )
+
+    @testing.variation("action", ["do_nothing", "do_update"])
+    @testing.variation("executemany", [True, False])
+    @testing.variation("pk", ["explicit", "client_default"])
+    def test_return_defaults_pk(self, connection, action, executemany, pk):
+        """test #13840"""
+
+        upsert_pk = self.tables.upsert_pk
+        connection.execute(
+            upsert_pk.insert(),
+            [{"id": 7, "data": "a", "x": 1}, {"id": 8, "data": "b", "x": 1}],
+        )
+
+        if pk.explicit:
+            params = [
+                {"id": 90, "data": "b", "x": 5},
+                {"id": 91, "data": "c", "x": 5},
+                {"id": 92, "data": "a", "x": 5},
+                {"id": 93, "data": "d", "x": 5},
+            ]
+            new_c, new_d = 91, 93
+        elif pk.client_default:
+            # the column default generates "id" from "data"; the inserted
+            # rows "c" and "d" get 99 and 100
+            params = [
+                {"data": "b", "x": 5},
+                {"data": "c", "x": 5},
+                {"data": "a", "x": 5},
+                {"data": "d", "x": 5},
+            ]
+            new_c, new_d = 99, 100
+        else:
+            pk.fail()
+
+        stmt = insert(upsert_pk)
+        if action.do_nothing:
+            stmt = stmt.on_conflict_do_nothing(index_elements=["data"])
+            expected = [None, (new_c,), None, (new_d,)]
+        elif action.do_update:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["data"], set_={"x": stmt.excluded.x}
+            )
+            expected = [(8,), (new_c,), (7,), (new_d,)]
+        else:
+            action.fail()
+        stmt = stmt.return_defaults()
+
+        if executemany:
+            result = connection.execute(stmt, params)
+            eq_(
+                result.inserted_primary_key_rows,
+                [row for row in expected if row is not None],
+            )
+        else:
+            eq_(
+                [
+                    connection.execute(stmt, p).inserted_primary_key
+                    for p in params
+                ],
+                expected,
+            )
+
+    @testing.variation("executemany", [True, False])
+    def test_return_defaults_pk_implicit_returning_disabled(
+        self, metadata, connection, executemany
+    ):
+        """test #13840; supplemental columns use RETURNING even when
+        implicit_returning is False"""
+
+        t = Table(
+            "upsert_no_implicit",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("data", String(20), nullable=False, unique=True),
+            Column("x", Integer),
+            implicit_returning=False,
+        )
+        t.create(connection)
+        connection.execute(
+            t.insert(),
+            [{"id": 7, "data": "a", "x": 1}, {"id": 8, "data": "b", "x": 1}],
+        )
+
+        stmt = insert(t)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["data"], set_={"x": stmt.excluded.x}
+        ).return_defaults(supplemental_cols=[t.c.data])
+
+        params = [{"data": "b", "x": 5}, {"data": "a", "x": 5}]
+        if executemany:
+            result = connection.execute(stmt, params)
+            eq_(result.inserted_primary_key_rows, [(8,), (7,)])
+        else:
+            eq_(
+                [
+                    connection.execute(stmt, p).inserted_primary_key
+                    for p in params
+                ],
+                [(8,), (7,)],
+            )
 
     @testing.variation("use_returning", [True, False])
     @testing.variation("bindtype", ["samename", "differentname", "fixed"])
