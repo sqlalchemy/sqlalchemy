@@ -151,3 +151,31 @@ class AiosqliteTest(fixtures.TestBase):
         eq_(closes, [True] if closed else [])
 
         await engine.dispose()
+
+    @async_test
+    async def test_commit_on_closed_connection_raises(self):
+        """commit() on a closed connection raises instead of silently
+        succeeding.  #13863"""
+
+        async with self.async_testing_engine() as engine:
+            async with engine.connect() as conn:
+                driver_conn = await conn.get_raw_connection()
+                await driver_conn._connection.close()
+                with expect_raises(
+                    Exception, match="no active connection"
+                ):
+                    await conn.commit()
+
+    @async_test
+    async def test_rollback_on_closed_connection_raises(self):
+        """rollback() on a closed connection raises instead of silently
+        succeeding.  #13863"""
+
+        async with self.async_testing_engine() as engine:
+            async with engine.connect() as conn:
+                driver_conn = await conn.get_raw_connection()
+                await driver_conn._connection.close()
+                with expect_raises(
+                    Exception, match="no active connection"
+                ):
+                    await conn.rollback()
