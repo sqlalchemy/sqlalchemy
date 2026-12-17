@@ -666,11 +666,10 @@ class _TableViaSelect(TableCreateDDL, ExecutableDDLElement):
         else:
             metadata = self.metadata
 
-        columns = [Column(name, typ) for name, typ in column_name_type_pairs]
         self.table = Table(
             self.table_name,
             metadata,
-            *columns,
+            *(Column(name, typ) for name, typ in column_name_type_pairs),
             schema=self.schema,
             _creator_ddl=self,
         )
@@ -1447,7 +1446,8 @@ class SchemaGenerator(InvokeCreateDDLBase, _SchemaTableReflector):
         )
 
     def _can_create_index(self, index: Index) -> bool:
-        assert index.table is not None and index.name is not None
+        if typing.TYPE_CHECKING:
+            assert index.table is not None and index.name is not None
         effective_schema = self.connection.schema_for_object(index.table)
         if effective_schema:
             self.dialect.validate_identifier(effective_schema)
@@ -1698,7 +1698,8 @@ class SchemaDropper(InvokeDropDDLBase, _SchemaTableReflector):
         )
 
     def _can_drop_index(self, index: Index) -> bool:
-        assert index.table is not None and index.name is not None
+        if typing.TYPE_CHECKING:
+            assert index.table is not None and index.name is not None
         effective_schema = self.connection.schema_for_object(index.table)
         if effective_schema:
             self.dialect.validate_identifier(effective_schema)
