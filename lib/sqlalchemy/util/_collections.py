@@ -404,7 +404,14 @@ def has_intersection(set_: Container[Any], iterable: Iterable[Any]) -> bool:
     on items in iterable that don't support it.
 
     """
-    return any(i in set_ for i in iterable if i.__hash__)
+    for item in iterable:
+        try:
+            hash(item)
+        except TypeError:
+            continue
+        if item in set_:
+            return True
+    return False
 
 
 def to_set(x):
