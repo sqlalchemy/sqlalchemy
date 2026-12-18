@@ -220,8 +220,10 @@ class URL(NamedTuple):
         if port is None:
             return None
         try:
+            if isinstance(port, float):
+                raise TypeError
             return int(port)
-        except TypeError:
+        except (TypeError, ValueError, OverflowError):
             raise TypeError("Port argument must be an integer or None")
 
     @classmethod
