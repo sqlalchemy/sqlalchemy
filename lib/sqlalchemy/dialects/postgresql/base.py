@@ -3847,12 +3847,17 @@ class PGDialect(default._BackendsMultiReflection, default.DefaultDialect):
         if "host" in url.query:
             if isinstance(url.query["host"], (list, tuple)):
                 integrated_multihost = True
-                hosts, ports_str = zip(
-                    *[
-                        token.split(":") if ":" in token else (token, None)
-                        for token in url.query["host"]
-                    ]
-                )
+                host_tokens = []
+                for token in url.query["host"]:
+                    if token.startswith("["):
+                        host, closing, port = token[1:].partition("]")
+                        if not closing or (port and not port.startswith(":")):
+                            raise exc.ArgumentError("Invalid bracketed host token")
+                        host_tokens.append((host, port[1:] if port else None))
+                    else:
+                        host, separator, port = token.partition(":")
+                        host_tokens.append((host, port if separator else None))
+                hosts, ports_str = zip(*host_tokens)
 
             elif isinstance(url.query["host"], str):
                 hosts = tuple(url.query["host"].split(","))
