@@ -852,7 +852,8 @@ class URL(NamedTuple):
         attribute_names = ["host", "database", "username", "password", "port"]
         for sname in attribute_names:
             if names:
-                name = names.pop(0)
+                name = names[0]
+                names = names[1:]
             elif sname in kw:
                 name = kw[sname]
             else:
