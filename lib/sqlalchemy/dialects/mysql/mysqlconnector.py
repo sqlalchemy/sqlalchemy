@@ -131,6 +131,8 @@ class _myconnpyBIT(BIT):
 
 class MySQLDialect_mysqlconnector(MySQLDialect):
     driver = "mysqlconnector"
+    _allows_uuid_binds = False
+    _allows_uuid_binds = False
     supports_statement_cache = True
 
     supports_sane_rowcount = True
