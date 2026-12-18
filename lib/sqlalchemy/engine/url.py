@@ -1,7 +1,9 @@
-# engine/url.py
-# Copyright (C) 2005-2026 the SQLAlchemy authors and contributors
-# <see AUTHORS file>
-#
+        if not isinstance(port, (int, str)):
+            raise TypeError("Port argument must be an integer or None")
+        try:
+            return int(port)
+        except ValueError:
+            raise TypeError("Port argument must be an integer or None") from None
 # This module is part of SQLAlchemy and is released under
 # the MIT License: https://www.opensource.org/licenses/mit-license.php
 
