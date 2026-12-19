@@ -3316,6 +3316,18 @@ class ForeignKey(DialectKWArgs, SchemaItem):
     :attr:`.ForeignKey.target_tokens` rather than this.
 
     """
+    
+    
+    _referential_action = Literal[
+        "CASCADE", "SET NULL", "SET DEFAULT", "NO ACTION", "RESTRICT"
+    ]
+    """Referential actions applied to dependent rows when the referenced row
+
+    is updated or deleted. These values are accepted by the ``onupdate``
+    and ``ondelete`` options and are rendered in the corresponding
+    FOREIGN KEY clause.
+    
+    """
 
     def __init__(
         self,
@@ -3323,8 +3335,8 @@ class ForeignKey(DialectKWArgs, SchemaItem):
         _constraint: Optional[ForeignKeyConstraint] = None,
         use_alter: bool = False,
         name: _ConstraintNameArgument = None,
-        onupdate: Optional[str] = None,
-        ondelete: Optional[str] = None,
+        onupdate: Optional[_referential_action] = None,
+        ondelete: Optional[_referential_action] = None,
         deferrable: Optional[bool] = None,
         initially: Optional[str] = None,
         link_to_name: bool = False,
