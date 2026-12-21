@@ -1040,6 +1040,7 @@ passed to methods such as :meth:`_schema.MetaData.reflect` or
 
 from __future__ import annotations
 
+import bisect
 import datetime
 import numbers
 import re
@@ -2187,6 +2188,39 @@ TABLE_OPTIONS_PATTERN = re.compile(
 )
 
 
+def _string_literal_spans(ddl: str) -> list[tuple[int, int]]:
+    """Return the ``(start, end)`` spans of single quoted literals in *ddl*.
+
+    SQLite escapes a quote inside a string literal by doubling it, so ``''``
+    does not end the literal.
+    """
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    length = len(ddl)
+
+    while pos < length:
+        if ddl[pos] != "'":
+            pos += 1
+            continue
+
+        start = pos
+        pos += 1
+
+        while pos < length:
+            if ddl[pos] != "'":
+                pos += 1
+                continue
+            if pos + 1 < length and ddl[pos + 1] == "'":
+                pos += 2
+                continue
+            pos += 1
+            break
+
+        spans.append((start, pos))
+
+    return spans
+
+
 class SQLiteDialect(default.DefaultDialect):
     name = "sqlite"
     supports_alter = False
@@ -2970,7 +3004,17 @@ class SQLiteDialect(default.DefaultDialect):
         )
         cks = []
 
+        # ``CHECK(`` inside a string literal is data, not a constraint. Scanning
+        # forward from each of them made reflection quadratic in the size of the
+        # DDL (#13880), so skip the matches that fall inside a literal.
+        literal_spans = _string_literal_spans(table_data or "")
+        literal_starts = [span[0] for span in literal_spans]
+
         for match in re.finditer(CHECK_PATTERN, table_data or ""):
+            index = bisect.bisect_right(literal_starts, match.start()) - 1
+            if index >= 0 and match.start() < literal_spans[index][1]:
+                continue
+
             constraint_name = match.group(1)
 
             if constraint_name:

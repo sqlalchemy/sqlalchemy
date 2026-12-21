@@ -1151,6 +1151,31 @@ class ConstraintReflectionTest(fixtures.TestBase):
             ],
         )
 
+    def test_check_constraint_in_string_literal_not_scanned(self):
+        # ``CHECK(`` inside a string literal is data, not a constraint. Scanning
+        # forward from each of them made reflection quadratic in the size of the
+        # DDL (#13880).
+        exec_sql(
+            testing.db,
+            "CREATE TABLE check_in_literal ("
+            "a TEXT DEFAULT '" + "CHECK(" * 200 + "', "
+            "b INTEGER CHECK (b > 0))",
+        )
+        try:
+            with mock.patch.object(
+                sqlite.util,
+                "find_matching_paren",
+                wraps=sqlite.util.find_matching_paren,
+            ) as find_matching_paren:
+                constraints = inspect(testing.db).get_check_constraints(
+                    "check_in_literal"
+                )
+
+            eq_(constraints, [{"sqltext": "b > 0", "name": None}])
+            eq_(find_matching_paren.call_count, 1)
+        finally:
+            exec_sql(testing.db, "DROP TABLE check_in_literal")
+
     def test_check_constraint_oneline_nested(self):
         inspector = inspect(testing.db)
         eq_(

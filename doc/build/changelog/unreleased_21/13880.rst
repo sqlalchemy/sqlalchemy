@@ -1,0 +1,10 @@
+.. change::
+    :tags: bug, sqlite, performance
+    :tickets: 13880
+
+    Fixed a quadratic-time slowdown in :meth:`.Inspector.get_check_constraints`
+    on the SQLite dialect when the table's ``CREATE TABLE`` statement contained
+    a string literal with repeated ``CHECK(`` text.  Every such occurrence was
+    treated as the start of a constraint, and the rest of the statement was
+    scanned from each one.  Matches inside a string literal are now skipped, so
+    reflecting a table no longer degrades with the size of the DDL.
