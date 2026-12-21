@@ -2186,6 +2186,88 @@ TABLE_OPTIONS_PATTERN = re.compile(
     re.I,
 )
 
+# single-pass tokenizer used to locate CHECK constraints within the verbatim
+# CREATE TABLE text stored in sqlite_master.  quoted identifiers / strings and
+# comments are consumed as single tokens so that text such as ``'CHECK('``
+# inside a string literal cannot be mistaken for a constraint and cannot cause
+# repeated forward scans of the DDL.  See #13880.
+CHECK_TOKEN_PATTERN = re.compile(
+    r"""
+    '[^']*+(?:''[^']*+)*+'
+    |'[\s\S]*
+    |"[^"]*+(?:""[^"]*+)*+"
+    |"[\s\S]*
+    |`[^`]*+(?:``[^`]*+)*+`
+    |`[\s\S]*
+    |\[[^\]]*+(?:\]\][^\]]*+)*+\]
+    |\[[\s\S]*
+    |--[^\n]*
+    |/\*[\s\S]*?\*/
+    |/\*[\s\S]*
+    |(?P<check>
+        (?:
+            \bCONSTRAINT\s+
+            (?P<cname>
+                "[^"]*(?:""[^"]*)*"
+                |'[^']*(?:''[^']*)*'
+                |\[[^\]]*(?:\]\][^\]]*)*\]
+                |`[^`]*(?:``[^`]*)*`
+                |\S+
+            )
+            \s+
+        )?
+        \bCHECK\s*\(
+    )
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def _extract_sqlite_check_constraints(table_data):
+    text = table_data or ""
+    cks = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        match = CHECK_TOKEN_PATTERN.search(text, pos)
+        if match is None:
+            break
+        if match.group("check") is None:
+            # a quoted token or comment; skip past the whole token
+            pos = match.end()
+            continue
+
+        constraint_name = match.group("cname")
+        if constraint_name:
+            # Remove surrounding quotes if present
+            # Double quotes: "name" -> name
+            # Single quotes: 'name' -> name
+            # Brackets: [name] -> name
+            # Backticks: `name` -> name
+            constraint_name = re.sub(
+                r'^(["\'`])(.+)\1$|^\[(.+)\]$',
+                lambda m: m.group(2) or m.group(3),
+                constraint_name,
+                flags=re.DOTALL,
+            )
+
+        # Find the matching closing parenthesis with quote-aware paren
+        # counting. ``match.end() - 1`` is the position of the ``(``
+        # that opened the CHECK clause; ``match.end()`` is the first
+        # character of the constraint body.
+        close = util.find_matching_paren(text, match.end() - 1)
+        if close is None:
+            break
+        sqltext = text[match.end() : close].strip()
+        cks.append({"sqltext": sqltext, "name": constraint_name})
+
+        # continue after this constraint so each character is scanned only
+        # once even when many CHECK constraints are present
+        pos = close + 1
+
+    cks.sort(key=lambda d: d["name"] or "~")  # sort None as last
+    return cks
+
 
 class SQLiteDialect(default.DefaultDialect):
     name = "sqlite"
@@ -2933,7 +3015,7 @@ class SQLiteDialect(default.DefaultDialect):
 
         # Extract CHECK constraints by properly handling balanced parentheses
         # and avoiding false matches when CHECK/CONSTRAINT appear in table
-        # names. See #12924 for context.
+        # names or in string literals / comments. See #12924 and #13880.
         #
         # SQLite supports 4 identifier quote styles (see
         # sqlite.org/lang_keywords.html):
@@ -2941,61 +3023,7 @@ class SQLiteDialect(default.DefaultDialect):
         # - Brackets [...] (MS Access/SQL Server compatibility)
         # - Backticks `...` (MySQL compatibility)
         # - Single quotes '...' (SQLite extension)
-        #
-        # NOTE: there is not currently a way to parse CHECK constraints that
-        # contain newlines as the approach here relies upon each individual
-        # CHECK constraint being on a single line by itself.   This necessarily
-        # makes assumptions as to how the CREATE TABLE was emitted.
-        CHECK_PATTERN = re.compile(
-            r"""
-            (?<![A-Za-z0-9_])   # Negative lookbehind: ensure CHECK is not
-                                # part of an identifier (e.g., table name
-                                # like "tableCHECK")
-
-            (?:                 # Optional CONSTRAINT clause
-                CONSTRAINT\s+
-                (               # Group 1: Constraint name (quoted or unquoted)
-                    "(?:[^"]|"")+"        # Double-quoted: "name" or "na""me"
-                    |'(?:[^']|'')+'  # Single-quoted: 'name' or 'na''me'
-                    |\[(?:[^\]]|\]\])+\]  # Bracket-quoted: [name] or [na]]me]
-                    |`(?:[^`]|``)+`       # Backtick-quoted: `name` or `na``me`
-                    |\S+                  # Unquoted: simple_name
-                )
-                \s+
-            )?
-
-            CHECK\s*\(          # CHECK keyword followed by opening paren
-            """,
-            re.VERBOSE | re.IGNORECASE,
-        )
-        cks = []
-
-        for match in re.finditer(CHECK_PATTERN, table_data or ""):
-            constraint_name = match.group(1)
-
-            if constraint_name:
-                # Remove surrounding quotes if present
-                # Double quotes: "name" -> name
-                # Single quotes: 'name' -> name
-                # Brackets: [name] -> name
-                # Backticks: `name` -> name
-                constraint_name = re.sub(
-                    r'^(["\'`])(.+)\1$|^\[(.+)\]$',
-                    lambda m: m.group(2) or m.group(3),
-                    constraint_name,
-                    flags=re.DOTALL,
-                )
-
-            # Find the matching closing parenthesis with quote-aware paren
-            # counting. ``match.end() - 1`` is the position of the ``(``
-            # that opened the CHECK clause; ``match.end()`` is the first
-            # character of the constraint body.
-            close = util.find_matching_paren(table_data, match.end() - 1)
-            if close is not None:
-                sqltext = table_data[match.end() : close].strip()
-                cks.append({"sqltext": sqltext, "name": constraint_name})
-
-        cks.sort(key=lambda d: d["name"] or "~")  # sort None as last
+        cks = _extract_sqlite_check_constraints(table_data)
         if cks:
             return cks
         else:

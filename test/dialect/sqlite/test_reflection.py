@@ -373,6 +373,24 @@ class ConstraintReflectionTest(fixtures.TestBase):
                 ")"
             )
 
+            # Test that CHECK( inside quoted strings, quoted identifiers, and
+            # comments is not treated as a constraint.  See #13880.
+            conn.exec_driver_sql(
+                "CREATE TABLE check_constraint_strings ("
+                "id INTEGER PRIMARY KEY, "
+                "a TEXT DEFAULT 'CHECK(not a constraint)', "
+                "b TEXT DEFAULT 'CHECK(CHECK(CHECK(', "
+                'c TEXT DEFAULT "CHECK(", '
+                "d TEXT DEFAULT `CHECK(`, "
+                "e TEXT DEFAULT [CHECK(], "
+                "-- CHECK (id < 0)\n"
+                "/* CHECK (id > 100) */"
+                "value INTEGER CHECK (value > 0), "
+                "CONSTRAINT check_constraint_strings_ck "
+                "CHECK (value < 100)"
+                ")"
+            )
+
     @classmethod
     def teardown_test_class(cls):
         with testing.db.begin() as conn:
@@ -407,6 +425,7 @@ class ConstraintReflectionTest(fixtures.TestBase):
                 "twochecks_oneline",
                 "quote_styles",
                 "parens_in_strings",
+                "check_constraint_strings",
             ]:
                 conn.exec_driver_sql("drop table %s" % name)
 
@@ -1252,6 +1271,67 @@ class ConstraintReflectionTest(fixtures.TestBase):
             ],
         )
 
+    def test_check_constraint_keywords_in_strings_and_comments(self):
+        """test #13880"""
+        inspector = inspect(testing.db)
+        eq_(
+            inspector.get_check_constraints("check_constraint_strings"),
+            [
+                {
+                    "sqltext": "value < 100",
+                    "name": "check_constraint_strings_ck",
+                },
+                {"sqltext": "value > 0", "name": None},
+            ],
+        )
+
+        table = Table(
+            "check_constraint_strings",
+            MetaData(),
+            autoload_with=testing.db,
+        )
+        eq_(
+            sorted(
+                str(c.sqltext)
+                for c in table.constraints
+                if isinstance(c, CheckConstraint)
+            ),
+            ["value < 100", "value > 0"],
+        )
+
+    def test_check_constraint_repeated_in_string(self, connection):
+        """test #13880"""
+        connection.exec_driver_sql(
+            "CREATE TABLE check_repeated_in_string "
+            "(id INTEGER PRIMARY KEY, x TEXT DEFAULT '%s')" % ("CHECK(" * 2500)
+        )
+        try:
+            with mock.patch.object(
+                sqlite.util,
+                "find_matching_paren",
+                wraps=sqlite.util.find_matching_paren,
+            ) as find_matching_paren:
+                eq_(
+                    inspect(connection).get_check_constraints(
+                        "check_repeated_in_string"
+                    ),
+                    [],
+                )
+                meta = MetaData()
+                meta.reflect(connection, only=["check_repeated_in_string"])
+                table = meta.tables["check_repeated_in_string"]
+                eq_(
+                    [
+                        c
+                        for c in table.constraints
+                        if isinstance(c, CheckConstraint)
+                    ],
+                    [],
+                )
+            eq_(find_matching_paren.call_count, 0)
+        finally:
+            connection.exec_driver_sql("DROP TABLE check_repeated_in_string")
+
 
 class RawReflectionTest(fixtures.TestBase):
     # exercises the FK reflection regexp directly, without a database, the
@@ -1340,6 +1420,80 @@ class RawReflectionTest(fixtures.TestBase):
     )
     def test_fk_pattern(self, ddl, expected):
         eq_(self._parse_fk(ddl), expected)
+
+
+class RawCheckConstraintReflectionTest(fixtures.TestBase):
+    # exercises the CHECK constraint parser directly, without a database
+
+    def _parse(self, ddl):
+        return sqlite._extract_sqlite_check_constraints(ddl)
+
+    @testing.combinations(
+        (
+            "CREATE TABLE t (x TEXT DEFAULT 'CHECK(x > 0)')",
+            [],
+        ),
+        (
+            'CREATE TABLE t (x TEXT DEFAULT "CHECK(x > 0)")',
+            [],
+        ),
+        (
+            "CREATE TABLE t (`CHECK(` TEXT, [CHECK(] TEXT)",
+            [],
+        ),
+        (
+            "CREATE TABLE t (x TEXT, -- CHECK(x > 0)\n"
+            "/* CHECK(x < 0) */ CHECK (x = 0))",
+            [{"sqltext": "x = 0", "name": None}],
+        ),
+        (
+            "CREATE TABLE t (x INTEGER, CONSTRAINT my_ck\n CHECK (x > 0))",
+            [{"sqltext": "x > 0", "name": "my_ck"}],
+        ),
+        (
+            'CREATE TABLE t (x INTEGER, CONSTRAINT "foo CHECK(" '
+            "CHECK (x > 0))",
+            [{"sqltext": "x > 0", "name": "foo CHECK("}],
+        ),
+        (
+            'CREATE TABLE t (x INTEGER, CONSTRAINT "a ""quote""" '
+            "CHECK (x > 0))",
+            [{"sqltext": "x > 0", "name": 'a ""quote""'}],
+        ),
+        (
+            # unterminated string literal: ignore the rest of the text
+            "CREATE TABLE t (x TEXT DEFAULT 'CHECK(CHECK(",
+            [],
+        ),
+        (
+            # unterminated block comment: ignore the rest of the text
+            "CREATE TABLE t (x INTEGER /* CHECK (x > 0)",
+            [],
+        ),
+        argnames="ddl,expected",
+    )
+    def test_check_token_scanner(self, ddl, expected):
+        eq_(self._parse(ddl), expected)
+
+    def test_repeated_check_in_string_no_forward_scan(self):
+        ddl = "CREATE TABLE t (x TEXT DEFAULT '" + ("CHECK(" * 2500) + "')"
+        with mock.patch.object(
+            sqlite.util,
+            "find_matching_paren",
+            wraps=sqlite.util.find_matching_paren,
+        ) as find_matching_paren:
+            eq_(sqlite._extract_sqlite_check_constraints(ddl), [])
+        eq_(find_matching_paren.call_count, 0)
+
+    def test_unbalanced_check_scanned_once(self):
+        ddl = "CREATE TABLE t (x TEXT CHECK (" + ("CHECK(" * 2500)
+        with mock.patch.object(
+            sqlite.util,
+            "find_matching_paren",
+            wraps=sqlite.util.find_matching_paren,
+        ) as find_matching_paren:
+            eq_(sqlite._extract_sqlite_check_constraints(ddl), [])
+        eq_(find_matching_paren.call_count, 1)
 
 
 class TypeReflectionTest(fixtures.TestBase):
