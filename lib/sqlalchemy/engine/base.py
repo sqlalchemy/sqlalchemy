@@ -418,6 +418,19 @@ class Connection(ConnectionEventsTarget, inspection.Inspectable["Inspector"]):
           and MariaDB, this indicates the use of a "server side cursor" as
           opposed to a client side cursor.  Other backends such as that of
           Oracle Database may already use server side cursors by default.
+          "If possible" refers to the dialect and DBAPI in use; when they
+          don't support server side cursors, the option has no effect.  The
+          kind of statement being executed is not taken into account.
+
+          .. note:: When set using
+             :meth:`_engine.Connection.execution_options`, the option applies
+             to every subsequent statement executed on that
+             :class:`_engine.Connection`, including INSERT, UPDATE and DELETE
+             statements, which backends such as PostgreSQL can't run with a
+             server side cursor.  To stream the results of a SELECT on a
+             :class:`_engine.Connection` that is also used for other
+             statements, set the option on the SELECT statement itself using
+             :meth:`_sql.Executable.execution_options`.
 
           The usage of
           :paramref:`_engine.Connection.execution_options.stream_results` is
@@ -482,6 +495,13 @@ class Connection(ConnectionEventsTarget, inspection.Inspectable["Inspector"]):
           execution option and invoke :meth:`_engine.Result.yield_per`
           automatically at once.  Allows equivalent functionality as
           is present when using this parameter with the ORM.
+
+          As with
+          :paramref:`_engine.Connection.execution_options.stream_results`,
+          when set using :meth:`_engine.Connection.execution_options` it
+          applies to every subsequent statement on that
+          :class:`_engine.Connection`, including INSERT, UPDATE and DELETE
+          statements.
 
           .. versionadded:: 1.4.40
 
