@@ -1,3 +1,4 @@
+import enum
 import importlib
 from inspect import signature
 import itertools
@@ -12,6 +13,7 @@ from sqlalchemy import Column
 from sqlalchemy import column
 from sqlalchemy import DateTime
 from sqlalchemy import dialects
+from sqlalchemy import Enum
 from sqlalchemy import exists
 from sqlalchemy import extract
 from sqlalchemy import Float
@@ -33,6 +35,7 @@ from sqlalchemy import TypeDecorator
 from sqlalchemy import union
 from sqlalchemy import union_all
 from sqlalchemy import values
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import Sequence
 from sqlalchemy.sql import aggregate_order_by
 from sqlalchemy.sql import bindparam
@@ -185,6 +188,16 @@ class MyType3(TypeDecorator):
 
     def __init__(self, arg):
         self.arg = arg
+
+
+class EnumOne(enum.Enum):
+    a = "x"
+    b = "y"
+
+
+class EnumTwo(enum.Enum):
+    a = "x"
+    b = "y"
 
 
 class CoreFixtures:
@@ -998,7 +1011,28 @@ class CoreFixtures:
             == column("x", String(50, collation="x", collation_schema="a")),
             column("z", String(50, collation="x", collation_schema="a"))
             == column("x", String(50, collation="x", collation_schema="b")),
-        )
+        ),
+        lambda: (
+            column("q", Enum("a", "b")),
+            column("q", Enum("a", "c")),
+            column("q", Enum("a", "b", name="e1")),
+            column("q", Enum("a", "b", name="e2")),
+            column("q", Enum("a", "b", name="e1", schema="s1")),
+            column("q", Enum("a", "b", name="e1", native_enum=False)),
+            column("q", Enum("a", "b", name="e1", validate_strings=True)),
+            column("q", Enum(EnumOne, name="e1")),
+            column("q", Enum(EnumTwo, name="e1")),
+            column(
+                "q",
+                Enum(
+                    EnumOne,
+                    name="e1",
+                    values_callable=lambda cls: [m.value for m in cls],
+                ),
+            ),
+            column("q", postgresql.ENUM("a", "b", name="e1")),
+            column("q", postgresql.ENUM("a", "b", name="e2")),
+        ),
     ]
 
     dont_compare_values_fixtures = [
@@ -2482,6 +2516,24 @@ class TypesTest(fixtures.TestBase):
         eq_(c1, c2)
         ne_(c1, c3)
         eq_(c1, c4)
+
+    def test_enum_schema_assigned_after_cache_key(self):
+        """the cache key of an Enum reflects a schema that's assigned
+        from the MetaData after the key was first generated"""
+
+        enum_type = Enum("a", "b", name="e1")
+        c1 = (column("q", enum_type) == "a")._generate_cache_key()[0]
+
+        Table("t", MetaData(schema="s1"), Column("q", enum_type))
+        eq_(enum_type.schema, "s1")
+
+        c2 = (column("q", enum_type) == "a")._generate_cache_key()[0]
+        c3 = (
+            column("q", Enum("a", "b", name="e1", schema="s1")) == "a"
+        )._generate_cache_key()[0]
+
+        ne_(c1, c2)
+        eq_(c2, c3)
 
     def test_thirdparty_sub_subclass_no_cache(self):
         class MyType(PickleType):

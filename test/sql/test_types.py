@@ -2301,6 +2301,19 @@ class EnumTest(AssertsCompiledSQL, fixtures.TablesTest):
     def test_python_type(self):
         eq_(types.Enum(self.SomeOtherEnum).python_type, self.SomeOtherEnum)
 
+    def test_enum_class_in_cache_key(self, connection):
+        """statements that differ only in the Enum class don't share a
+        compiled form in the statement cache"""
+
+        for enum_cls, expected in [
+            (self.SomeEnum, self.one),
+            (self.SomeOtherEnum, self.other_one),
+        ]:
+            stmt = select(
+                type_coerce(literal("one"), Enum(enum_cls, native_enum=False))
+            )
+            eq_(connection.scalar(stmt), expected)
+
     def test_pickle_types(self):
         global SomeEnum
         SomeEnum = self.SomeEnum

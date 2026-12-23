@@ -46,6 +46,7 @@ from .base import _NoArg
 from .base import _NONE_NAME
 from .base import NO_ARG
 from .base import SchemaEventTarget
+from .cache_key import CacheConst
 from .cache_key import HasCacheKey
 from .elements import quoted_name
 from .elements import Slice
@@ -1929,6 +1930,28 @@ class Enum(String, SchemaType, Emulated, TypeEngine[Union[str, enum.Enum]]):
             self, self._generic_type_affinity, *args, _disable_warnings=True
         )
 
+    @util.memoized_property
+    def _static_cache_key(
+        self,
+    ) -> Union[CacheConst, Tuple[Any, ...]]:
+        # the default cache key is derived from the keyword arguments
+        # accepted by __init__; for Enum, these stop at String and
+        # include only "length" and "collation", so add the Enum-specific
+        # state that affects the rendered SQL and the bind / result
+        # processing
+        key = super()._static_cache_key
+        if not isinstance(key, tuple):
+            return key
+        return key + (
+            ("enums", tuple(self.enums)),
+            ("enum_class", self.enum_class),
+            ("omit_aliases", self._omit_aliases),
+            ("native_enum", self.native_enum),
+            ("validate_strings", self.validate_strings),
+            ("name", self.name),
+            ("schema", self.schema),
+        )
+
     def _make_enum_kw(self, kw):
         kw.setdefault("validate_strings", self.validate_strings)
         if self.name:
@@ -1966,6 +1989,10 @@ class Enum(String, SchemaType, Emulated, TypeEngine[Union[str, enum.Enum]]):
     def _set_table(self, column, table):
         schema = util.preloaded.sql_schema
         SchemaType._set_table(self, column, table)
+
+        # the schema may have been assigned from the Table or MetaData;
+        # discard a cache key that may have been generated before this
+        util.memoized_property.reset(self, "_static_cache_key")
 
         if not self.create_constraint:
             return
