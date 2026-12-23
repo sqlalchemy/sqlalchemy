@@ -1193,6 +1193,69 @@ class ConstraintReflectionTest(fixtures.TestBase):
             ],
         )
 
+    def test_check_constraint_ignores_literals_and_comments(self, connection):
+        """test for #13880"""
+        connection.exec_driver_sql(
+            "CREATE TABLE t_ck_literals ("
+            ' "CHECK(col)" TEXT DEFAULT \'it\'\'s CHECK(fake) /* ok */\','
+            " `CHECK(bt)` TEXT DEFAULT 'CHECK(1) CHECK(2)',"
+            " [CHECK(br)] TEXT,"
+            " x TEXT -- CHECK(in_line_comment\n"
+            ", /* CHECK(in_block_comment) */"
+            " CONSTRAINT ck_real CHECK (x != 'CHECK(nested)')"
+            ")"
+        )
+        eq_(
+            inspect(connection).get_check_constraints("t_ck_literals"),
+            [{"sqltext": "x != 'CHECK(nested)'", "name": "ck_real"}],
+        )
+
+    def test_check_constraint_repeated_literal_no_quadratic_scan(
+        self, connection
+    ):
+        """test for #13880"""
+        from unittest import mock
+        from sqlalchemy import util
+
+        payload = "CHECK(" * 2000
+        connection.exec_driver_sql(
+            f"CREATE TABLE t_ck_dos ("
+            f" x TEXT DEFAULT '{payload}',"
+            f" CHECK (length(x) >= 0)"
+            f")"
+        )
+        with mock.patch.object(
+            util,
+            "find_matching_paren",
+            wraps=util.find_matching_paren,
+        ) as spy:
+            cks = inspect(connection).get_check_constraints("t_ck_dos")
+
+        eq_(cks, [{"sqltext": "length(x) >= 0", "name": None}])
+        eq_(spy.call_count, 1)
+
+    def test_check_constraint_unbalanced_stops_linear(self, connection):
+        """test for #13880: malformed DDL with unbalanced CHECK( stops."""
+        from unittest import mock
+        from sqlalchemy import util
+
+        with (
+            mock.patch.object(
+                connection.dialect,
+                "_get_table_sql",
+                return_value="CREATE TABLE t (CHECK( CHECK( CHECK(",
+            ),
+            mock.patch.object(
+                util,
+                "find_matching_paren",
+                wraps=util.find_matching_paren,
+            ) as spy,
+        ):
+            cks = connection.dialect.get_check_constraints(connection, "t")
+
+        eq_(cks, [])
+        eq_(spy.call_count, 1)
+
     def test_check_constraint_twochecks_oneline(self):
         inspector = inspect(testing.db)
         eq_(

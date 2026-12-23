@@ -2948,29 +2948,46 @@ class SQLiteDialect(default.DefaultDialect):
         # makes assumptions as to how the CREATE TABLE was emitted.
         CHECK_PATTERN = re.compile(
             r"""
-            (?<![A-Za-z0-9_])   # Negative lookbehind: ensure CHECK is not
-                                # part of an identifier (e.g., table name
-                                # like "tableCHECK")
-
-            (?:                 # Optional CONSTRAINT clause
-                CONSTRAINT\s+
-                (               # Group 1: Constraint name (quoted or unquoted)
-                    "(?:[^"]|"")+"        # Double-quoted: "name" or "na""me"
-                    |'(?:[^']|'')+'  # Single-quoted: 'name' or 'na''me'
-                    |\[(?:[^\]]|\]\])+\]  # Bracket-quoted: [name] or [na]]me]
-                    |`(?:[^`]|``)+`       # Backtick-quoted: `name` or `na``me`
-                    |\S+                  # Unquoted: simple_name
-                )
-                \s+
-            )?
-
-            CHECK\s*\(          # CHECK keyword followed by opening paren
+            # Skip SQL string literals, quoted identifiers, and comments so
+            # CHECK( inside them is ignored and does not trigger repeated
+            # forward scans (O(n^2) reflection time).
+            '(?:[^']*(?:''[^']*)*)(?:'|$)
+            | "(?:[^"]*(?:""[^"]*)*)(?:"|$)
+            | `(?:[^`]*(?:``[^`]*)*)(?:`|$)
+            | \[[^\]]*(?:\]|$)
+            | --[^\n]*
+            | /\*(?:[^*]|\*(?!/))*(?:\*/|$)
+            | (?<![A-Za-z0-9_])   # Ensure CHECK/CONSTRAINT is not part of an
+                                  # identifier (e.g., table name "tableCHECK")
+              (?:                 # Optional CONSTRAINT clause
+                  CONSTRAINT\s+
+                  (               # Group 1: Constraint name (quoted or unquoted)
+                      "(?:[^"]|"")+"        # Double-quoted: "name" or "na""me"
+                      |'(?:[^']|'')+'       # Single-quoted: 'name' or 'na''me'
+                      |\[(?:[^\]]|\]\])+\]  # Bracket-quoted: [name] or [na]]me]
+                      |`(?:[^`]|``)+`       # Backtick-quoted: `name` or `na``me`
+                      |\S+                  # Unquoted: simple_name
+                  )
+                  \s+
+              )?
+              (CHECK\s*\()        # Group 2: CHECK keyword followed by opening paren
             """,
             re.VERBOSE | re.IGNORECASE,
         )
         cks = []
+        ddl = table_data or ""
+        pos = 0
 
-        for match in re.finditer(CHECK_PATTERN, table_data or ""):
+        while True:
+            match = CHECK_PATTERN.search(ddl, pos)
+            if match is None:
+                break
+
+            if match.group(2) is None:
+                # Skipped a literal, quoted identifier, or comment.
+                pos = match.end()
+                continue
+
             constraint_name = match.group(1)
 
             if constraint_name:
@@ -2990,10 +3007,15 @@ class SQLiteDialect(default.DefaultDialect):
             # counting. ``match.end() - 1`` is the position of the ``(``
             # that opened the CHECK clause; ``match.end()`` is the first
             # character of the constraint body.
-            close = util.find_matching_paren(table_data, match.end() - 1)
-            if close is not None:
-                sqltext = table_data[match.end() : close].strip()
-                cks.append({"sqltext": sqltext, "name": constraint_name})
+            close = util.find_matching_paren(ddl, match.end() - 1)
+            if close is None:
+                # No balancing ')' remains in the DDL; stop rather than
+                # re-scanning overlapping suffixes.
+                break
+
+            sqltext = ddl[match.end() : close].strip()
+            cks.append({"sqltext": sqltext, "name": constraint_name})
+            pos = close + 1
 
         cks.sort(key=lambda d: d["name"] or "~")  # sort None as last
         if cks:
