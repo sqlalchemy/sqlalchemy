@@ -224,3 +224,25 @@ async def async_test_13091() -> None:
 
     data2 = await session.scalar(stmt)
     assert_type(data2, Any)
+
+
+def test_13875() -> None:
+    session = Session()
+    assert_type(session.scalar(select(User)), User | None)
+    assert_type(session.scalar(select(User.id)), int | None)
+
+    scoped = scoped_session(sessionmaker())
+    assert_type(scoped.scalar(select(User)), User | None)
+    assert_type(scoped.scalar(select(User.id)), int | None)
+
+
+async def async_test_13875() -> None:
+    session = AsyncSession()
+    assert_type(await session.scalar(select(User)), User | None)
+    assert_type(await session.scalar(select(User.id)), int | None)
+
+    scoped = async_scoped_session(
+        async_sessionmaker(), scopefunc=asyncio.current_task
+    )
+    assert_type(await scoped.scalar(select(User)), User | None)
+    assert_type(await scoped.scalar(select(User.id)), int | None)

@@ -518,6 +518,26 @@ async def t_async_session_scalar() -> None:
     assert_type(obj, str | None)
 
 
+def t_connection_scalar_inline() -> None:
+    assert_type(connection.scalar(select(User)), User | None)
+    assert_type(connection.scalar(select(User.id)), int | None)
+
+
+def t_session_scalar_inline() -> None:
+    assert_type(session.scalar(select(User)), User | None)
+    assert_type(session.scalar(select(User.id)), int | None)
+
+
+async def t_async_connection_scalar_inline() -> None:
+    assert_type(await async_connection.scalar(select(User)), User | None)
+    assert_type(await async_connection.scalar(select(User.id)), int | None)
+
+
+async def t_async_session_scalar_inline() -> None:
+    assert_type(await async_session.scalar(select(User)), User | None)
+    assert_type(await async_session.scalar(select(User.id)), int | None)
+
+
 async def t_async_session_scalars() -> None:
     result = await async_session.scalars(single_stmt)
 

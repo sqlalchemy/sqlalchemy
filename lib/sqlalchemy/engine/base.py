@@ -1328,17 +1328,6 @@ class Connection(ConnectionEventsTarget, inspection.Inspectable["Inspector"]):
                 self._dbapi_connection = None
                 self.__can_reconnect = False
 
-    # special case to handle mypy issue:
-    # https://github.com/python/mypy/issues/20651
-    @overload
-    def scalar(
-        self,
-        statement: TypedReturnsRows[Never],
-        parameters: Optional[_CoreSingleExecuteParams] = None,
-        *,
-        execution_options: Optional[CoreExecuteOptionsParameter] = None,
-    ) -> Optional[Any]: ...
-
     @overload
     def scalar(
         self,

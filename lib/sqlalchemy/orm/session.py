@@ -2561,19 +2561,6 @@ class Session(_SessionClassMethods, EventTarget):
             _add_event=_add_event,
         )
 
-    # special case to handle mypy issue:
-    # https://github.com/python/mypy/issues/20651
-    @overload
-    def scalar(
-        self,
-        statement: TypedReturnsRows[Never],
-        params: Optional[_CoreSingleExecuteParams] = None,
-        *,
-        execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
-        bind_arguments: Optional[_BindArguments] = None,
-        **kw: Any,
-    ) -> Optional[Any]: ...
-
     @overload
     def scalar(
         self,

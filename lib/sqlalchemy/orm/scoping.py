@@ -1862,17 +1862,6 @@ class scoped_session(Generic[_S]):
     @overload
     def scalar(
         self,
-        statement: TypedReturnsRows[Never],
-        params: Optional[_CoreSingleExecuteParams] = None,
-        *,
-        execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
-        bind_arguments: Optional[_BindArguments] = None,
-        **kw: Any,
-    ) -> Optional[Any]: ...
-
-    @overload
-    def scalar(
-        self,
         statement: TypedReturnsRows[_T],
         params: Optional[_CoreSingleExecuteParams] = None,
         *,

@@ -1,0 +1,12 @@
+.. change::
+    :tags: bug, typing
+    :tickets: 13875
+
+    Fixed typing of ``Session.scalar()``, ``Connection.scalar()``,
+    ``AsyncSession.scalar()``, ``AsyncConnection.scalar()`` and their
+    scoped variants under mypy, where an inline ``select()`` statement
+    was matched by the ``TypedReturnsRows[Never]`` workaround overload
+    added for #13091 and typed as ``Any | None`` rather than the
+    selected type.  With the referenced mypy issue fixed in mypy 2.4,
+    that special-case overload is no longer needed and has been
+    removed; the #13091 typing tests continue to pass.
