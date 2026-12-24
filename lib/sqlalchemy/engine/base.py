@@ -42,7 +42,6 @@ from .. import log
 from .. import util
 from ..sql import compiler
 from ..sql import util as sql_util
-from ..util.typing import Never
 from ..util.typing import TupleAny
 from ..util.typing import TypeVarTuple
 from ..util.typing import Unpack
@@ -1327,17 +1326,6 @@ class Connection(ConnectionEventsTarget, inspection.Inspectable["Inspector"]):
                 # second try/finally is needed as well (see #13699)
                 self._dbapi_connection = None
                 self.__can_reconnect = False
-
-    # special case to handle mypy issue:
-    # https://github.com/python/mypy/issues/20651
-    @overload
-    def scalar(
-        self,
-        statement: TypedReturnsRows[Never],
-        parameters: Optional[_CoreSingleExecuteParams] = None,
-        *,
-        execution_options: Optional[CoreExecuteOptionsParameter] = None,
-    ) -> Optional[Any]: ...
 
     @overload
     def scalar(
