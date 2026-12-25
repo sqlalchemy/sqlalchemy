@@ -267,8 +267,10 @@ class URL(NamedTuple):
         ) -> Union[str, Tuple[str, ...]]:
             if isinstance(val, str):
                 return val
-            elif isinstance(val, collections_abc.Sequence):
-                return tuple(_assert_value(elem) for elem in val)
+            elif isinstance(val, collections_abc.Sequence) and all(
+                isinstance(elem, str) for elem in val
+            ):
+                return tuple(val)
             else:
                 raise TypeError(
                     "Query dictionary values must be strings or "
