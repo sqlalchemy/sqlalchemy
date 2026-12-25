@@ -1644,6 +1644,22 @@ class Enum(String, SchemaType, Emulated, TypeEngine[Union[str, enum.Enum]]):
         else:
             return self.enums
 
+    @util.memoized_property
+    def _static_cache_key(self) -> Tuple[Any, ...]:
+        return (
+            self.__class__,
+            self.enum_class,
+            tuple(self.enums),
+            self.name,
+            self.schema,
+            self.native_enum,
+            self.create_constraint,
+            self.validate_strings,
+            self.length,
+            self._omit_aliases,
+            self.create_type,
+        )
+
     def _enum_init(self, enums: _EnumTupleArg, kw: Dict[str, Any]) -> None:
         """internal init for :class:`.Enum` and subclasses.
 

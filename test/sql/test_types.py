@@ -1,5 +1,6 @@
 import datetime
 import decimal
+import enum
 import importlib
 import operator
 import os
@@ -2935,6 +2936,41 @@ class EnumTest(AssertsCompiledSQL, fixtures.TablesTest):
         )
         eq_(e1_vc.adapt(ENUM).name, "someotherenum")
         eq_(e1_vc.adapt(ENUM).enums, ["1", "2", "3", "a", "b"])
+
+    def test_static_cache_key(self):
+        class OrderStatus(enum.Enum):
+            open = 1
+
+        class TicketStatus(enum.Enum):
+            open = 1
+
+        e1 = Enum(OrderStatus)
+        e2 = Enum(TicketStatus)
+        assert e1._static_cache_key != e2._static_cache_key
+        assert e1._static_cache_key == Enum(OrderStatus)._static_cache_key
+        assert (
+            Enum("a", "b", name="n1")._static_cache_key
+            != Enum("a", "b", name="n2")._static_cache_key
+        )
+        assert (
+            Enum("a", "b")._static_cache_key
+            != Enum("b", "a")._static_cache_key
+        )
+        assert (
+            Enum("a", native_enum=False)._static_cache_key
+            != Enum("a", native_enum=True)._static_cache_key
+        )
+        assert (
+            Enum("a", validate_strings=True)._static_cache_key
+            != Enum("a")._static_cache_key
+        )
+
+        engine = sa.create_engine("sqlite://")
+        with engine.connect() as conn:
+            r1 = conn.scalar(select(type_coerce(literal("open"), e1)))
+            r2 = conn.scalar(select(type_coerce(literal("open"), e2)))
+        assert r1 is OrderStatus.open
+        assert r2 is TicketStatus.open
 
     @testing.combinations(True, False, argnames="native_enum")
     def test_adapt_length(self, native_enum):
