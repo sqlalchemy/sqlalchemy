@@ -1,0 +1,7 @@
+.. change::
+    :tags: performance, sql
+    :tickets: 13893
+
+    The time taken to build SQL expressions by repeatedly applying the ``|``
+    or ``&`` operator has been reduced.  For large collections of expressions,
+    a single call to :func:`_sql.or_` or :func:`_sql.and_` is still preferred.

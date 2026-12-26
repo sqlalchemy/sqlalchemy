@@ -3417,19 +3417,16 @@ class BooleanClauseList(ExpressionClauseList[bool]):
         )
 
         if lcc > 1:
-            # multiple elements.  Return regular BooleanClauseList
-            # which will link elements against the operator.
+            # Copy same-operator tuples in bulk rather than iterating over
+            # every preceding clause in Python for each new term.
+            flattened: List[ColumnElement[Any]] = []
+            for clause in convert_clauses:
+                if getattr(clause, "operator", None) is operator:
+                    flattened.extend(clause._flattened_operator_clauses)
+                else:
+                    flattened.append(clause)
 
-            flattened_clauses = itertools.chain.from_iterable(
-                (
-                    (c for c in to_flat._flattened_operator_clauses)
-                    if getattr(to_flat, "operator", None) is operator
-                    else (to_flat,)
-                )
-                for to_flat in convert_clauses
-            )
-
-            return cls._construct_raw(operator, flattened_clauses)  # type: ignore[arg-type] # noqa: E501
+            return cls._construct_raw(operator, flattened)
         else:
             assert lcc
             # just one element.  return it as a single boolean element,
