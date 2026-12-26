@@ -3546,9 +3546,16 @@ class MySQLDialect(_mariadb_shim.MariaDBShim, default.DefaultDialect):
                 "column_names": [s[0] for s in spec["columns"]],
                 "unique": unique,
             }
+            if any(s[3] is not None for s in spec["columns"]):
+                # functional key parts, MySQL 8.0.13 and above
+                index_d["expressions"] = [
+                    s[3] if s[3] is not None else s[0] for s in spec["columns"]
+                ]
 
             mysql_length = {
-                s[0]: s[1] for s in spec["columns"] if s[1] is not None
+                s[0]: s[1]
+                for s in spec["columns"]
+                if s[0] is not None and s[1] is not None
             }
             if mysql_length:
                 dialect_options[f"{self.name}_length"] = mysql_length
@@ -3579,7 +3586,10 @@ class MySQLDialect(_mariadb_shim.MariaDBShim, default.DefaultDialect):
                 "duplicates_index": key["name"],
             }
             for key in parsed_state.keys
+            # a unique index with functional key parts can't be expressed
+            # as a unique constraint; it's reflected only as an index
             if key["type"] == "UNIQUE"
+            and all(col[3] is None for col in key["columns"])
         ]
         ucs.sort(key=lambda d: d["name"] or "~")  # sort None as last
         if ucs:

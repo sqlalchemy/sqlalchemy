@@ -409,15 +409,102 @@ class MySQLTableDefinitionParser:
 
     def _parse_keyexprs(
         self, identifiers: str
-    ) -> list[tuple[str, Optional[int], str]]:
-        """Unpack '"col"(2),"col" ASC'-ish strings into components."""
+    ) -> list[tuple[Optional[str], Optional[int], str, Optional[str]]]:
+        """Unpack '"col"(2),"col" ASC'-ish strings into components.
 
-        return [
-            (colname, int(length) if length else None, modifiers)
-            for colname, length, modifiers in self._re_keyexprs.findall(
-                identifiers
-            )
-        ]
+        Each element is a tuple of (column name, prefix length, modifiers,
+        expression).  Functional key parts such as ``(lower(`col`))``,
+        supported by MySQL 8.0.13 and above, are returned with a column
+        name of ``None`` and the parenthesized expression; for plain
+        columns the expression is ``None``.
+
+        """
+
+        result: list[
+            tuple[Optional[str], Optional[int], str, Optional[str]]
+        ] = []
+        for part in self._split_keyexprs(identifiers):
+            if part.startswith("("):
+                end = self._matching_paren(part)
+                modifiers = part[end + 1 :].strip().upper()
+                result.append(
+                    (
+                        None,
+                        None,
+                        modifiers if modifiers in ("ASC", "DESC") else "",
+                        part[: end + 1],
+                    )
+                )
+            else:
+                for colname, length, modifiers in self._re_keyexprs.findall(
+                    part
+                ):
+                    result.append(
+                        (
+                            colname,
+                            int(length) if length else None,
+                            modifiers,
+                            None,
+                        )
+                    )
+        return result
+
+    def _split_keyexprs(self, identifiers: str) -> list[str]:
+        """Split a key part list on the commas that separate key parts,
+        skipping commas inside parenthesis, quoted identifiers and string
+        literals."""
+
+        quote = self.preparer.initial_quote
+        parts = []
+        depth = 0
+        start = 0
+        in_char: Optional[str] = None
+        idx = 0
+        while idx < len(identifiers):
+            char = identifiers[idx]
+            if in_char is not None:
+                if char == "\\" and in_char == "'":
+                    idx += 1
+                elif char == in_char:
+                    in_char = None
+            elif char in (quote, "'"):
+                in_char = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            elif char == "," and depth == 0:
+                parts.append(identifiers[start:idx].strip())
+                start = idx + 1
+            idx += 1
+        parts.append(identifiers[start:].strip())
+        return [part for part in parts if part]
+
+    def _matching_paren(self, part: str) -> int:
+        """Return the index of the parenthesis closing the one that
+        starts ``part``, skipping quoted identifiers and string literals."""
+
+        quote = self.preparer.initial_quote
+        depth = 0
+        in_char: Optional[str] = None
+        idx = 0
+        while idx < len(part):
+            char = part[idx]
+            if in_char is not None:
+                if char == "\\" and in_char == "'":
+                    idx += 1
+                elif char == in_char:
+                    in_char = None
+            elif char in (quote, "'"):
+                in_char = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    return idx
+            idx += 1
+        return len(part) - 1
 
     def _prep_regexes(self) -> None:
         """Pre-compile regular expressions."""

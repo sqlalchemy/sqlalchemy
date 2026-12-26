@@ -1,0 +1,13 @@
+.. change::
+    :tags: usecase, mysql, reflection
+    :tickets: 13886
+
+    Added support for reflecting functional key parts of indexes on MySQL
+    8.0.13 and above, such as ``CREATE INDEX ix ON t ((lower(email)))``.
+    :meth:`_reflection.Inspector.get_indexes` now reports these parts in the
+    ``expressions`` list with ``None`` in ``column_names``, as is done on
+    PostgreSQL and Oracle, so that :class:`_schema.Table` reflection creates an
+    :class:`_schema.Index` that can be created again.  Previously these parts
+    were silently dropped, producing an index with no columns or with only its
+    plain columns.  A unique index that includes functional key parts is no
+    longer reported by :meth:`_reflection.Inspector.get_unique_constraints`.
