@@ -349,7 +349,11 @@ class DefaultDialect(Dialect):
             "numeric_dollar",
         )
         self.identifier_preparer = self.preparer(self)
-        self._on_connect_isolation_level = isolation_level
+        self._on_connect_isolation_level = (
+            self._normalize_isolation_level(isolation_level)
+            if isolation_level is not None
+            else None
+        )
 
         legacy_tt_callable = getattr(self, "type_compiler", None)
         if legacy_tt_callable is not None:
@@ -976,6 +980,10 @@ class DefaultDialect(Dialect):
     ) -> bool:
         return False
 
+    @staticmethod
+    def _normalize_isolation_level(level: str) -> IsolationLevel:
+        return cast("IsolationLevel", level.replace("_", " ").upper())
+
     @util.memoized_instancemethod
     def _gen_allowed_isolation_levels(self, dbapi_conn):
         try:
@@ -984,7 +992,7 @@ class DefaultDialect(Dialect):
             return None
         else:
             normalized_levels = [
-                level.replace("_", " ").upper() for level in raw_levels
+                self._normalize_isolation_level(level) for level in raw_levels
             ]
             if raw_levels != normalized_levels:
                 raise ValueError(
@@ -996,7 +1004,7 @@ class DefaultDialect(Dialect):
             return tuple(normalized_levels)
 
     def _assert_and_set_isolation_level(self, dbapi_conn, level):
-        level = level.replace("_", " ").upper()
+        level = self._normalize_isolation_level(level)
 
         _allowed_isolation_levels = self._gen_allowed_isolation_levels(
             dbapi_conn
