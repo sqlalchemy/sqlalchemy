@@ -1,0 +1,7 @@
+.. change::
+    :tags: bug, orm
+    :tickets: 13900
+
+    Fixed an issue where flushing a concrete subclass could raise
+    ``AttributeError`` if the base class was mapped to a selectable that
+    included a lightweight :func:`_expression.table` construct.

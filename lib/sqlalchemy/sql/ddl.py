@@ -1326,6 +1326,7 @@ def sort_tables(
     ]
 
 
+@util.preload_module("sqlalchemy.sql.schema")
 def sort_tables_and_constraints(
     tables, filter_fn=None, extra_dependencies=None, _warn_for_cycles=False
 ):
@@ -1371,6 +1372,7 @@ def sort_tables_and_constraints(
 
 
     """
+    Table = util.preloaded.sql_schema.Table
 
     fixed_dependencies = set()
     mutable_dependencies = set()
@@ -1380,6 +1382,11 @@ def sort_tables_and_constraints(
 
     remaining_fkcs = set()
     for table in tables:
+        # The ORM may include lightweight table() objects in the sort.
+        # Only extra_dependencies can specify dependencies for these.
+        if not isinstance(table, Table):
+            continue
+
         for fkc in table.foreign_key_constraints:
             if fkc.use_alter is True:
                 remaining_fkcs.add(fkc)
@@ -1440,6 +1447,10 @@ def sort_tables_and_constraints(
         )
 
     return [
-        (table, table.foreign_key_constraints.difference(remaining_fkcs))
+        (
+            (table, table.foreign_key_constraints.difference(remaining_fkcs))
+            if isinstance(table, Table)
+            else (table, set())
+        )
         for table in candidate_sort
     ] + [(None, list(remaining_fkcs))]
