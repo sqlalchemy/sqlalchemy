@@ -729,6 +729,24 @@ class MetaDataTest(fixtures.TestBase, ComparesTables):
         a.add_is_dependent_on(b)
         eq_(meta.sorted_tables, [b, c, d, a, e])
 
+    def test_sort_with_tableclause(self):
+        meta = MetaData()
+        a = table("a")
+        b = Table("b", meta, Column("id", Integer))
+        c = Table("c", meta, Column("b_id", Integer, ForeignKey("b.id")))
+
+        eq_(
+            schema.sort_tables_and_constraints(
+                [c, b, a], extra_dependencies=[(a, b)]
+            ),
+            [
+                (a, set()),
+                (b, set()),
+                (c, c.foreign_key_constraints),
+                (None, []),
+            ],
+        )
+
     def test_fks_sort_by_parameter_order(self):
         meta = MetaData()
         a = Table("a", meta, Column("foo", Integer, ForeignKey("b.foo")))

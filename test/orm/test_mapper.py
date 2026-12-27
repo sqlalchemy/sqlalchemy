@@ -410,6 +410,19 @@ class MapperTest(_fixtures.FixtureTest, AssertsCompiledSQL):
             "SELECT address.address_id, address.user_id FROM address",
         )
 
+    def test_flush_concrete_with_tableclause_base(self):
+        Base, User = self.classes.Base, self.classes.User
+        users = self.tables.users
+        people = select(column("id")).select_from(table("people")).subquery()
+
+        self.mapper(Base, people, primary_key=[people.c.id])
+        self.mapper(User, users, inherits=Base, concrete=True)
+
+        s = fixture_session()
+        s.add(User(id=12, name="new user"))
+        s.flush()
+        eq_(s.scalar(select(users.c.name).where(users.c.id == 12)), "new user")
+
     def test_reconfigure_on_other_mapper(self):
         """A configure trigger on an already-configured mapper
         still triggers a check against all mappers."""
