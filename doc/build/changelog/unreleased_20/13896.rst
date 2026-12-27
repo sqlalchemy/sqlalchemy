@@ -1,0 +1,10 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13896
+    :versions: 2.1.11
+
+    Fixed bug where :meth:`_engine.Connection.close` would raise an
+    ``AssertionError`` and leave the connection checked out of the pool
+    if :paramref:`_sa.create_engine.isolation_level` was specified with
+    lowercase letters or underscores and was then overridden using
+    :meth:`_engine.Connection.execution_options`.
