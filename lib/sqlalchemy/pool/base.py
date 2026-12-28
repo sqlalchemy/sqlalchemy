@@ -781,14 +781,21 @@ class _ConnectionRecord(ConnectionPoolEntry):
         self.fairy_ref = None
         connection = self.dbapi_connection
         pool = self.__pool
-        while self.finalize_callback:
-            finalizer = self.finalize_callback.pop()
-            if connection is not None:
-                finalizer(connection)
-        if pool.dispatch.checkin:
-            pool.dispatch.checkin(connection, self)
-
-        pool._return_conn(self)
+        try:
+            while self.finalize_callback:
+                finalizer = self.finalize_callback.pop()
+                if connection is not None:
+                    finalizer(connection)
+            if pool.dispatch.checkin:
+                pool.dispatch.checkin(connection, self)
+        except BaseException as e:
+            # the state of the connection is unknown, so discard it
+            self.invalidate(e=e)
+            raise
+        finally:
+            # the record must be returned in any case; with fairy_ref
+            # cleared, nothing else will ever return it
+            pool._return_conn(self)
 
     @property
     def in_use(self) -> bool:
@@ -1100,16 +1107,20 @@ def _finalize_fairy(
                 pool.logger.error(message)
                 util.warn(message)
 
-    if connection_record and connection_record.fairy_ref is not None:
-        connection_record.checkin()
+    try:
+        if connection_record and connection_record.fairy_ref is not None:
+            connection_record.checkin()
+    finally:
+        # the record is back in the pool even if checkin() raised, so the
+        # fairy can't refer to it any longer
+        if fairy is not None:
+            fairy.dbapi_connection = None  # type: ignore
+            fairy._connection_record = None
 
     # give gc some help.  See
     # test/engine/test_pool.py::PoolEventsTest::test_checkin_event_gc[True]
     # which actually started failing when pytest warnings plugin was
     # turned on, due to util.warn() above
-    if fairy is not None:
-        fairy.dbapi_connection = None  # type: ignore
-        fairy._connection_record = None
     del dbapi_connection
     del connection_record
     del fairy

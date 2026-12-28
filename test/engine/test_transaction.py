@@ -18,6 +18,7 @@ from sqlalchemy.testing import assert_raises_message
 from sqlalchemy.testing import eq_
 from sqlalchemy.testing import expect_warnings
 from sqlalchemy.testing import fixtures
+from sqlalchemy.testing import is_not
 from sqlalchemy.testing import mock
 from sqlalchemy.testing import ne_
 from sqlalchemy.testing.assertions import expect_raises_message
@@ -1589,6 +1590,35 @@ class ConnectionCharacteristicTest(fixtures.TestBase):
 
         # was never set, so we are on original value
         eq_(engine.dialect.get_foo(c1.connection), "original_value")
+
+    def test_reset_failure_returns_pool_slot(self, characteristic_fixture):
+        """test #13903"""
+
+        engine, _ = characteristic_fixture
+
+        pool = QueuePool(creator=mock.Mock, pool_size=1, max_overflow=0)
+        engine = base.Engine(pool, engine.dialect, engine.url)
+
+        conn = engine.connect().execution_options(foo="new_value")
+        dbapi_conn = conn.connection.dbapi_connection
+        eq_(dbapi_conn.foo, "new_value")
+
+        reset_foo = mock.patch.object(
+            engine.dialect,
+            "reset_foo",
+            side_effect=RuntimeError("reset failed"),
+        )
+        with reset_foo, expect_raises_message(RuntimeError, "reset failed"):
+            conn.close()
+
+        # the slot was returned and the connection was discarded
+        eq_(
+            (conn.closed, pool.checkedout(), dbapi_conn.close.mock_calls),
+            (True, 0, [mock.call()]),
+        )
+
+        with engine.connect() as conn:
+            is_not(conn.connection.dbapi_connection, dbapi_conn)
 
     @testing.fails("no error is raised yet here.")
     def test_per_statement_bzzt(self, characteristic_fixture):
