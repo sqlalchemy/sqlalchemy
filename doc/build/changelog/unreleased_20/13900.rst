@@ -1,6 +1,7 @@
 .. change::
     :tags: bug, orm
     :tickets: 13900
+    :versions: 2.1.11
 
     Fixed an issue where flushing a concrete subclass could raise
     ``AttributeError`` if the base class was mapped to a selectable that
