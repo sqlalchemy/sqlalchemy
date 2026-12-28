@@ -653,6 +653,7 @@ class TransactionTest(fixtures.TablesTest):
                 isolation_level="AUTOCOMMIT",
             )
 
+            eq_(conn.get_execution_options(), {})
             conn.rollback()
 
             conn.execution_options(isolation_level="AUTOCOMMIT")
@@ -1351,6 +1352,29 @@ class IsolationLevelTest(fixtures.TestBase):
             )}""",
             eng.connect,
         )
+
+    def test_rejected_change_keeps_explicit_level(self):
+        """test #13902"""
+
+        level = self._non_default_isolation_level()
+
+        with testing.db.connect() as conn:
+            conn.execution_options(isolation_level=level)
+
+            with conn.begin():
+                with expect_raises_message(
+                    exc.InvalidRequestError,
+                    r"This connection has already initialized a SQLAlchemy "
+                    r"Transaction\(\) object via begin\(\) or autobegin; "
+                    r"isolation_level may not be altered unless "
+                    r"rollback\(\) or commit\(\) is called first.",
+                ):
+                    conn.execution_options(
+                        isolation_level=self._default_isolation_level()
+                    )
+
+                eq_(conn.get_execution_options(), {"isolation_level": level})
+                eq_(conn.get_isolation_level(), level)
 
     def test_connection_invalidated(self):
         eng = testing_engine()
