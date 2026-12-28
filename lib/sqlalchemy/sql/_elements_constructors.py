@@ -182,6 +182,10 @@ def and_(  # type: ignore[empty-body]
     ignored as it does not affect the outcome of an AND expression that
     has other elements.
 
+    For large collections, passing all expressions to :func:`.and_` at once
+    is more efficient than repeatedly applying the ``&`` operator, as the
+    list of clauses is built only once.
+
     .. deprecated:: 1.4  The :func:`.and_` element now requires that at
        least one argument is passed; creating the :func:`.and_` construct
        with no arguments is deprecated, and will emit a deprecation warning
@@ -245,6 +249,10 @@ if not TYPE_CHECKING:
         present.  If expressions are present, then the :func:`_sql.true` value
         is ignored as it does not affect the outcome of an AND expression that
         has other elements.
+
+        For large collections, passing all expressions to :func:`.and_` at once
+        is more efficient than repeatedly applying the ``&`` operator, as the
+        list of clauses is built only once.
 
         .. deprecated:: 1.4  The :func:`.and_` element now requires that at
           least one argument is passed; creating the :func:`.and_` construct
@@ -1575,6 +1583,10 @@ def or_(  # type: ignore[empty-body]
     ignored as it does not affect the outcome of an OR expression which
     has other elements.
 
+    For large collections, passing all expressions to :func:`.or_` at once
+    is more efficient than repeatedly applying the ``|`` operator, as the
+    list of clauses is built only once.
+
     .. deprecated:: 1.4  The :func:`.or_` element now requires that at
        least one argument is passed; creating the :func:`.or_` construct
        with no arguments is deprecated, and will emit a deprecation warning
@@ -1626,6 +1638,10 @@ if not TYPE_CHECKING:
         present.  If expressions are present, then the :func:`_sql.false` value
         is ignored as it does not affect the outcome of an OR expression which
         has other elements.
+
+        For large collections, passing all expressions to :func:`.or_` at once
+        is more efficient than repeatedly applying the ``|`` operator, as the
+        list of clauses is built only once.
 
         .. deprecated:: 1.4  The :func:`.or_` element now requires that at
            least one argument is passed; creating the :func:`.or_` construct

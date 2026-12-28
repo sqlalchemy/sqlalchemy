@@ -1765,6 +1765,23 @@ class ConjunctionTest(fixtures.TestBase, testing.AssertsCompiledSQL):
             BooleanClauseList._construct_raw(operators.and_), ""
         )
 
+    @combinations((operator.or_, or_), (operator.and_, and_))
+    def test_flatten_conjunctions(self, op, sql_op):
+        x = column("x")
+        clauses = tuple(x == i for i in range(5))
+        left = op(clauses[0], clauses[1])
+        right = op(clauses[3], clauses[4])
+        expr = sql_op(left, clauses[2], right)
+
+        eq_(expr.clauses, clauses)
+        eq_(left.clauses, clauses[:2])
+        eq_(right.clauses, clauses[3:])
+        eq_(expr._generate_cache_key(), sql_op(*clauses)._generate_cache_key())
+
+    def test_flatten_empty_conjunctions(self):
+        empty = BooleanClauseList._construct_raw(operators.or_)
+        self.assert_compile(or_(empty, empty) & (column("x") == 1), "x = :x_1")
+
     def test_four(self):
         x = column("x")
         self.assert_compile(
