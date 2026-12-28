@@ -1631,6 +1631,36 @@ class ConnectionCharacteristicTest(fixtures.TestBase):
             "new_value",
         )
 
+    def test_reset_after_partial_failure(self):
+        """test #13904"""
+
+        # the first characteristic is set successfully, the second one fails
+        characteristic = mock.Mock(transactional=False)
+        characteristic.set_connection_characteristic.side_effect = [
+            None,
+            exc.ArgumentError("bad value"),
+        ]
+
+        dialect = default.DefaultDialect()
+        dialect.connection_characteristics = {
+            "foo": characteristic,
+            "bar": characteristic,
+        }
+        engine = base.Engine(
+            QueuePool(creator=mock.Mock), dialect, url.make_url("foo://")
+        )
+
+        with engine.connect() as conn:
+            dbapi_conn = conn.connection.dbapi_connection
+            with expect_raises_message(exc.ArgumentError, "bad value"):
+                conn.execution_options(foo="x", bar="y")
+
+        # only the one that was set is reset
+        eq_(
+            characteristic.reset_characteristic.mock_calls,
+            [mock.call(dialect, dbapi_conn)],
+        )
+
 
 class ResetFixture:
     @testing.fixture()
