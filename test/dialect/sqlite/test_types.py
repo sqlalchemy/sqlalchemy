@@ -288,6 +288,36 @@ class JSONTest(fixtures.TestBase):
             connection.scalar(select(sqlite_json.c.foo["json"])), value["json"]
         )
 
+    def test_key_with_quote_or_backslash(self, metadata, connection):
+        sqlite_json = Table("json_test", metadata, Column("foo", sqlite.JSON))
+
+        metadata.create_all(connection)
+
+        value = {
+            'a"."secret': "literal",
+            "back\\slash": "also literal",
+            "a": {"secret": "nested"},
+        }
+
+        connection.execute(sqlite_json.insert(), dict(foo=value))
+
+        eq_(
+            connection.scalar(select(sqlite_json.c.foo['a"."secret'])),
+            "literal",
+        )
+        eq_(
+            connection.scalar(select(sqlite_json.c.foo[('a"."secret',)])),
+            "literal",
+        )
+        eq_(
+            connection.scalar(select(sqlite_json.c.foo["back\\slash"])),
+            "also literal",
+        )
+        eq_(
+            connection.scalar(select(sqlite_json.c.foo[("a", "secret")])),
+            "nested",
+        )
+
     def test_serializer_args(self, metadata):
         sqlite_json = Table("json_test", metadata, Column("foo", sqlite.JSON))
         data_element = {"foo": "bar"}
