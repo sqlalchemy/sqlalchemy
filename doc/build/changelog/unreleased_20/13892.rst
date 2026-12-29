@@ -1,0 +1,13 @@
+.. change::
+    :tags: bug, orm
+    :tickets: 13892
+    :versions: 2.1.11
+
+    Fixed bug where a :func:`_orm.with_loader_criteria` option would not be
+    applied when a SELECT statement's columns consisted only of a window
+    function, a filtered aggregate, or another wrapper expression such as
+    :class:`.Over`, :class:`.FunctionFilter`, :class:`.Extract`,
+    :class:`.AggregateOrderBy` or :class:`.WithinGroup`.  These constructs did
+    not propagate their constituent expressions' ORM state, so the statement
+    was treated as a Core statement and global criteria installed using
+    :meth:`_orm.SessionEvents.do_orm_execute` were skipped.

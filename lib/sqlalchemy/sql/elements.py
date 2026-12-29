@@ -3862,7 +3862,9 @@ class Extract(ColumnElement[int]):
     def __init__(self, field: str, expr: _ColumnExpressionArgument[Any]):
         self.type = type_api.INTEGERTYPE
         self.field = field
-        self.expr = coercions.expect(roles.ExpressionElementRole, expr)
+        self.expr = coercions.expect(
+            roles.ExpressionElementRole, expr, apply_propagate_attrs=self
+        )
 
     @util.ro_non_memoized_property
     def _from_objects(self) -> List[FromClause]:
@@ -4655,6 +4657,12 @@ class Over(ColumnElement[_T]):
                 _literal_as_text_role=roles.ByOfRole,
             )
 
+        self._propagate_attrs = element._propagate_attrs
+        if not self._propagate_attrs and self.order_by is not None:
+            self._propagate_attrs = self.order_by._propagate_attrs
+        if not self._propagate_attrs and self.partition_by is not None:
+            self._propagate_attrs = self.partition_by._propagate_attrs
+
         if sum(item is not None for item in (range_, rows, groups)) > 1:
             raise exc.ArgumentError(
                 "only one of 'rows', 'range_', or 'groups' may be provided"
@@ -4884,6 +4892,9 @@ class AggregateOrderBy(WrapsColumnExpression[_T]):
         self.order_by = ClauseList(
             *util.to_list(order_by), _literal_as_text_role=roles.ByOfRole
         )
+        self._propagate_attrs = (
+            element._propagate_attrs or self.order_by._propagate_attrs
+        )
 
     if not TYPE_CHECKING:
 
@@ -5022,6 +5033,7 @@ class FunctionFilter(Generative, ColumnElement[_T]):
         *criterion: _ColumnExpressionArgument[bool],
     ):
         self.func = func
+        self._propagate_attrs = func._propagate_attrs
         self.filter.non_generative(self, *criterion)  # type: ignore[attr-defined]  # noqa: E501
 
     @_generative
@@ -5038,7 +5050,9 @@ class FunctionFilter(Generative, ColumnElement[_T]):
         """
 
         for crit in list(criterion):
-            crit = coercions.expect(roles.WhereHavingRole, crit)
+            crit = coercions.expect(
+                roles.WhereHavingRole, crit, apply_propagate_attrs=self
+            )
 
             if self.criterion is not None:
                 self.criterion = self.criterion & crit
