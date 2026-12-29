@@ -1,0 +1,11 @@
+.. change::
+    :tags: bug, sqlite
+    :tickets: 13907
+    :versions: 2.1.11
+
+    Fixed an issue where indexing a SQLite :class:`_types.JSON` column with
+    a key containing a double quote or backslash could return the wrong
+    value. A double quote could cause part of the key to be interpreted as a
+    nested path. This affected both single keys and keys within a tuple path.
+    SQLite versions before 3.45 may still return ``NULL`` for keys containing
+    double quotes, but no longer follow an unintended path.
