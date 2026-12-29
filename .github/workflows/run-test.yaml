@@ -23,6 +23,7 @@ jobs:
   run-test:
     name: test-${{ matrix.python-version }}-${{ matrix.os }}-${{ matrix.architecture }}-${{ matrix.build-type }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       # run this job using this matrix, excluding some combinations below.
       matrix:
@@ -103,6 +104,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 1
 
       - name: Set up python
         uses: actions/setup-python@v7
@@ -111,6 +113,7 @@ jobs:
           architecture: ${{ matrix.architecture }}
           # needed for python versions that are not yet released, e.g. 3.15
           allow-prereleases: true
+          cache: pip
 
       - name: Install dependencies
         run: |
@@ -125,6 +128,7 @@ jobs:
   run-nox:
     name: ${{ matrix.nox-env }}-${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       # run this job using this matrix, excluding some combinations below.
       matrix:
@@ -145,12 +149,14 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 1
 
       - name: Set up python
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           architecture: ${{ matrix.architecture }}
+          cache: pip
 
       - name: Install dependencies
         run: |
