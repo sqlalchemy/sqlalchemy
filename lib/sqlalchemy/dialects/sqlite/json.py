@@ -113,12 +113,19 @@ class _FormatTypeMixin:
         return process
 
 
+def _quote_path_element(elem: Any) -> str:
+    # a backslash and a double quote are escaped because SQLite reads the
+    # quoted path element as a JSON string; a bare quote would end the element
+    # and allow the rest of a key to be read as another path step.
+    return str(elem).replace("\\", "\\\\").replace('"', "\\u0022")
+
+
 class JSONIndexType(_FormatTypeMixin, sqltypes.JSON.JSONIndexType):
     def _format_value(self, value: Any) -> str:
         if isinstance(value, int):
             formatted_value = "$[%s]" % value
         else:
-            formatted_value = '$."%s"' % value
+            formatted_value = '$."%s"' % _quote_path_element(value)
         return formatted_value
 
 
@@ -127,7 +134,9 @@ class JSONPathType(_FormatTypeMixin, sqltypes.JSON.JSONPathType):
         return "$%s" % (
             "".join(
                 [
-                    "[%s]" % elem if isinstance(elem, int) else '."%s"' % elem
+                    "[%s]" % elem
+                    if isinstance(elem, int)
+                    else '."%s"' % _quote_path_element(elem)
                     for elem in value
                 ]
             )
