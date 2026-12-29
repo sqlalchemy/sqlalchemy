@@ -10,6 +10,7 @@ from sqlalchemy import DateTime
 from sqlalchemy import delete
 from sqlalchemy import event
 from sqlalchemy import exc as sa_exc
+from sqlalchemy import extract
 from sqlalchemy import ForeignKey
 from sqlalchemy import func
 from sqlalchemy import insert
@@ -302,6 +303,84 @@ class LoaderCriteriaTest(_Fixtures, testing.AssertsCompiledSQL):
             "SELECT users.id, users.name "
             "FROM users WHERE users.name != :name_1",
         )
+
+    @testing.combinations(
+        (
+            "over_element",
+            lambda User: select(func.max(User.id).over()),
+            "SELECT max(users.id) OVER () AS anon_1 FROM users "
+            "WHERE users.name != :name_1",
+        ),
+        (
+            "over_order_by",
+            lambda User: select(func.row_number().over(order_by=User.id)),
+            "SELECT row_number() OVER (ORDER BY users.id) AS anon_1 "
+            "FROM users WHERE users.name != :name_1",
+        ),
+        (
+            "over_partition_by",
+            lambda User: select(
+                func.row_number().over(partition_by=User.name)
+            ),
+            "SELECT row_number() OVER (PARTITION BY users.name) AS anon_1 "
+            "FROM users WHERE users.name != :name_1",
+        ),
+        (
+            "function_filter_func",
+            lambda User: select(func.max(User.id).filter(User.id > 5)),
+            "SELECT max(users.id) FILTER (WHERE users.id > :id_1) AS anon_1 "
+            "FROM users WHERE users.name != :name_1",
+        ),
+        (
+            "function_filter_criterion",
+            lambda User: select(
+                func.max(literal_column("1")).filter(User.id > 5)
+            ),
+            "SELECT max(1) FILTER (WHERE users.id > :id_1) AS anon_1 "
+            "FROM users WHERE users.name != :name_1",
+        ),
+        (
+            "extract",
+            lambda User: select(extract("year", User.id)),
+            "SELECT EXTRACT(year FROM users.id) AS anon_1 "
+            "FROM users WHERE users.name != :name_1",
+        ),
+        (
+            "within_group_element",
+            lambda User: select(
+                func.percentile_cont(User.id).within_group(literal_column("1"))
+            ),
+            "SELECT percentile_cont(users.id) WITHIN GROUP (ORDER BY 1) "
+            "AS anon_1 FROM users WHERE users.name != :name_1",
+        ),
+        (
+            "within_group",
+            lambda User: select(
+                func.percentile_cont(0.5).within_group(User.id)
+            ),
+            "SELECT percentile_cont(:percentile_cont_1) "
+            "WITHIN GROUP (ORDER BY users.id) AS anon_1 "
+            "FROM users WHERE users.name != :name_1",
+        ),
+        argnames="statement, expected",
+        id_="iaa",
+    )
+    def test_wrapper_expression_criteria(
+        self, user_address_fixture, statement, expected
+    ):
+        """test #13892
+
+        loader_criteria taking effect when the only selected expression is a
+        wrapper that doesn't itself carry ORM annotations
+
+        """
+        User, Address = user_address_fixture
+
+        stmt = statement(User).options(
+            with_loader_criteria(User, User.name != "name")
+        )
+
+        self.assert_compile(stmt, expected)
 
     def test_err_given_in_pathed(self, user_address_fixture):
         User, Address = user_address_fixture
