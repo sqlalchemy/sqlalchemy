@@ -6,6 +6,8 @@
 # the MIT License: https://www.opensource.org/licenses/mit-license.php
 # mypy: ignore-errors
 
+import json
+
 from ... import types as sqltypes
 
 
@@ -41,9 +43,16 @@ class JSON(sqltypes.JSON):
     """
 
 
-# Note: these objects currently match exactly those of MySQL, however since
-# these are not generalizable to all JSON implementations, remain separately
-# implemented for each dialect.
+def _format_path_element(value):
+    if isinstance(value, int):
+        return "[%s]" % value
+
+    # Older SQLite path parsers stop at the next double quote even if
+    # preceded by a backslash. Use the Unicode escape for embedded quotes.
+    key = json.dumps(str(value), ensure_ascii=False).replace(r"\"", r"\u0022")
+    return "." + key
+
+
 class _FormatTypeMixin:
     def _format_value(self, value):
         raise NotImplementedError()
@@ -73,20 +82,9 @@ class _FormatTypeMixin:
 
 class JSONIndexType(_FormatTypeMixin, sqltypes.JSON.JSONIndexType):
     def _format_value(self, value):
-        if isinstance(value, int):
-            value = "$[%s]" % value
-        else:
-            value = '$."%s"' % value
-        return value
+        return "$" + _format_path_element(value)
 
 
 class JSONPathType(_FormatTypeMixin, sqltypes.JSON.JSONPathType):
     def _format_value(self, value):
-        return "$%s" % (
-            "".join(
-                [
-                    "[%s]" % elem if isinstance(elem, int) else '."%s"' % elem
-                    for elem in value
-                ]
-            )
-        )
+        return "$" + "".join(_format_path_element(elem) for elem in value)
