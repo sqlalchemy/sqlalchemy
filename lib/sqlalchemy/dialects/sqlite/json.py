@@ -6,6 +6,7 @@
 # the MIT License: https://www.opensource.org/licenses/mit-license.php
 from __future__ import annotations
 
+import json
 from typing import Any
 from typing import TYPE_CHECKING
 
@@ -81,9 +82,16 @@ class JSONB(JSON[_T_JSON]):
         return func.json(col, type_=self)
 
 
-# Note: these objects currently match exactly those of MySQL, however since
-# these are not generalizable to all JSON implementations, remain separately
-# implemented for each dialect.
+def _format_path_element(value: Any) -> str:
+    if isinstance(value, int):
+        return "[%s]" % value
+
+    # Older SQLite path parsers stop at the next double quote even if
+    # preceded by a backslash. Use the Unicode escape for embedded quotes.
+    key = json.dumps(str(value), ensure_ascii=False).replace(r"\"", r"\u0022")
+    return "." + key
+
+
 class _FormatTypeMixin:
     def _format_value(self, value: Any) -> str:
         raise NotImplementedError()
@@ -115,20 +123,9 @@ class _FormatTypeMixin:
 
 class JSONIndexType(_FormatTypeMixin, sqltypes.JSON.JSONIndexType):
     def _format_value(self, value: Any) -> str:
-        if isinstance(value, int):
-            formatted_value = "$[%s]" % value
-        else:
-            formatted_value = '$."%s"' % value
-        return formatted_value
+        return "$" + _format_path_element(value)
 
 
 class JSONPathType(_FormatTypeMixin, sqltypes.JSON.JSONPathType):
     def _format_value(self, value: Any) -> str:
-        return "$%s" % (
-            "".join(
-                [
-                    "[%s]" % elem if isinstance(elem, int) else '."%s"' % elem
-                    for elem in value
-                ]
-            )
-        )
+        return "$" + "".join(_format_path_element(elem) for elem in value)

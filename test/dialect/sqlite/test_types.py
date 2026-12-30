@@ -7,6 +7,7 @@ from sqlalchemy import bindparam
 from sqlalchemy import Column
 from sqlalchemy import exc
 from sqlalchemy import func
+from sqlalchemy import literal
 from sqlalchemy import MetaData
 from sqlalchemy import select
 from sqlalchemy import Table
@@ -287,6 +288,44 @@ class JSONTest(fixtures.TestBase):
         eq_(
             connection.scalar(select(sqlite_json.c.foo["json"])), value["json"]
         )
+
+    @testing.combinations(True, False, argnames="literal_execute")
+    def test_quoted_key(self, connection, metadata, literal_execute):
+        t = Table("json_test", metadata, Column("foo", sqlite.JSON))
+        metadata.create_all(connection)
+
+        value = {"a": {"b": 1}, r"a\b": 2}
+        connection.execute(t.insert(), {"foo": dict(value, data=[value])})
+
+        def index(value):
+            if not literal_execute:
+                return value
+
+            type_ = (
+                sqlite.JSON.JSONPathType
+                if isinstance(value, tuple)
+                else sqlite.JSON.JSONStrIndexType
+            )
+            return literal(value, type_=type_, literal_execute=True)
+
+        key = 'a"."b'
+        col = t.c.foo
+        stmt = select(
+            col[index(key)],
+            col[index(("data", 0, key))],
+            col[index(r"a\b")],
+            col[index(("a", "b"))],
+        )
+        eq_(connection.execute(stmt).one(), (None, None, 2, 1))
+
+    @testing.only_on("sqlite >= 3.45")
+    def test_quoted_key_round_trip(self, connection):
+        # SQLite 3.45 added escape decoding when comparing JSON keys.
+        key = 'a"."b'
+        doc = bindparam("doc", type_=sqlite.JSON)
+        stmt = select(doc[key], doc["data", 0, key])
+        value = {key: 1, "data": [{key: 2}]}
+        eq_(connection.execute(stmt, {"doc": value}).one(), (1, 2))
 
     def test_serializer_args(self, metadata):
         sqlite_json = Table("json_test", metadata, Column("foo", sqlite.JSON))
