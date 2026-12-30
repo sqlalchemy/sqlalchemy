@@ -1,0 +1,11 @@
+.. change::
+    :tags: bug, engine, pool
+    :tickets: 13903
+    :versions: 2.1.11
+
+    Fixed bug where :class:`_pool.QueuePool` would permanently lose a slot
+    if restoring the isolation level or another connection characteristic
+    raised an exception during :meth:`_engine.Connection.close`, or if a
+    :meth:`_events.PoolEvents.checkin` listener raised an exception. The pool
+    now discards the DBAPI connection and returns the slot before propagating
+    the error.

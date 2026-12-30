@@ -2027,6 +2027,41 @@ class QueuePoolTest(PoolTestBase):
         c1 = p.connect()
         assert c1.dbapi_connection is not dbapi_conn
 
+    @testing.variation("failure", ["finalizer", "checkin"])
+    def test_checkin_callback_failed(self, failure):
+        """test #13903"""
+
+        p = self._queuepool_fixture(pool_size=1, max_overflow=0)
+        c1 = p.connect()
+        dbapi_conn = c1.dbapi_connection
+        rec = c1._connection_record
+        checkin = Mock()
+        event.listen(p, "checkin", checkin)
+        err = RuntimeError("reset failed")
+        if failure.finalizer:
+            rec.finalize_callback.append(Mock(side_effect=err))
+        else:
+            checkin.side_effect = err
+
+        with expect_raises_message(RuntimeError, "reset failed"):
+            c1.close()
+
+        # the checkin event is not called if a finalizer failed
+        eq_(
+            checkin.mock_calls,
+            [] if failure.finalizer else [call(dbapi_conn, rec)],
+        )
+        event.remove(p, "checkin", checkin)
+
+        eq_(
+            (p.checkedout(), c1.dbapi_connection, c1._connection_record),
+            (0, None, None),
+        )
+        is_true(dbapi_conn.closed)
+        c2 = p.connect()
+        is_not(c2.dbapi_connection, dbapi_conn)
+        c2.close()
+
     def test_reset_interrupted_detaches_fairy(self):
         """test #13699"""
 
