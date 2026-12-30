@@ -1,0 +1,10 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13904
+    :versions: 2.1.11
+
+    Fixed bug where if :meth:`_engine.Connection.execution_options` were used
+    to set multiple connection characteristics at once, such as
+    ``isolation_level`` along with ``postgresql_readonly``, and one of them
+    raised an exception, those which had already been set would not be reset
+    when the connection was returned to the pool.
