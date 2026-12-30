@@ -255,7 +255,10 @@ class IsolationLevelTest(fixtures.TestBase):
             eng.connect()
 
     @testing.requires.independent_readonly_connections
-    def test_dialect_user_setting_is_restored(self, testing_engine):
+    @testing.variation("alternate_spelling", [True, False])
+    def test_dialect_user_setting_is_restored(
+        self, testing_engine, alternate_spelling
+    ):
         levels = requirements.get_isolation_levels(config)
         default = levels["default"]
         supported = (
@@ -264,7 +267,10 @@ class IsolationLevelTest(fixtures.TestBase):
             )
         )[0]
 
-        e = testing_engine(options={"isolation_level": supported})
+        level = supported
+        if alternate_spelling:
+            level = level.lower().replace(" ", "_")
+        e = testing_engine(options={"isolation_level": level})
 
         with e.connect() as conn:
             eq_(conn.get_isolation_level(), supported)
@@ -373,14 +379,12 @@ class AutocommitIsolationTest(fixtures.TablesTest):
             eq_(check_rollback.mock_calls, [])
 
     @testing.requires.independent_readonly_connections
-    @testing.variation("use_dialect_setting", [True, False])
-    def test_dialect_autocommit_is_restored(
-        self, testing_engine, use_dialect_setting
-    ):
-        """test #10147"""
+    @testing.combinations("AUTOCOMMIT", "autocommit", None, argnames="level")
+    def test_dialect_autocommit_is_restored(self, testing_engine, level):
+        """test #10147, #13896"""
 
-        if use_dialect_setting:
-            e = testing_engine(options={"isolation_level": "AUTOCOMMIT"})
+        if level is not None:
+            e = testing_engine(options={"isolation_level": level})
         else:
             e = testing_engine().execution_options(
                 isolation_level="AUTOCOMMIT"
