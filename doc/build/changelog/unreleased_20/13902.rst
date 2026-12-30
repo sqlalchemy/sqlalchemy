@@ -1,0 +1,11 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13902
+    :versions: 2.1.11
+
+    Fixed bug where :meth:`_engine.Connection.get_execution_options` would
+    report a new isolation level even if
+    :meth:`_engine.Connection.execution_options` rejected the change due to
+    an active transaction. A rejected change to ``AUTOCOMMIT`` would also
+    cause subsequent transaction log messages to incorrectly indicate that
+    autocommit was enabled.
