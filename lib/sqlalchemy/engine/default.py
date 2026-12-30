@@ -698,16 +698,21 @@ class DefaultDialect(Dialect):
                 )
 
         dbapi_connection = connection.connection.dbapi_connection
-        for _, characteristic, value in characteristic_values:
+
+        # establish the reset before setting anything, so that if setting one
+        # characteristic fails, those which were already set are still reset
+        names_to_reset: List[str] = []
+        connection.connection._connection_record.finalize_callback.append(
+            functools.partial(self._reset_characteristics, names_to_reset)
+        )
+        for name, characteristic, value in characteristic_values:
             characteristic.set_connection_characteristic(
                 self, connection, dbapi_connection, value
             )
-        connection.connection._connection_record.finalize_callback.append(
-            functools.partial(self._reset_characteristics, characteristics)
-        )
+            names_to_reset.append(name)
 
-    def _reset_characteristics(self, characteristics, dbapi_connection):
-        for characteristic_name in characteristics:
+    def _reset_characteristics(self, characteristic_names, dbapi_connection):
+        for characteristic_name in characteristic_names:
             characteristic = self.connection_characteristics[
                 characteristic_name
             ]
