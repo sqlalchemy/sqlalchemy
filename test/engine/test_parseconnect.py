@@ -504,6 +504,36 @@ class URLTest(fixtures.TestBase):
         u1 = url.URL.create("drivername", **{argname: None})
         is_(getattr(u1, argname), None)
 
+    @testing.combinations(("abc",), ("",), ([],), ({},), argnames="value")
+    def test_invalid_port_constructor(self, value):
+        assert_raises_message(
+            TypeError,
+            "Port argument must be an integer or None",
+            url.URL.create,
+            "somedriver",
+            port=value,
+        )
+
+    def test_numeric_string_port_constructor(self):
+        u1 = url.URL.create("somedriver", port="5432")
+        eq_(u1.port, 5432)
+
+    def test_invalid_port_url_string(self):
+        assert_raises_message(
+            exc.ArgumentError,
+            "Could not parse port 'abc' from given URL string",
+            url.make_url,
+            "postgresql://host:abc/db",
+        )
+
+    def test_empty_port_url_string(self):
+        assert_raises_message(
+            exc.ArgumentError,
+            "Could not parse port '' from given URL string",
+            url.make_url,
+            "postgresql://host:/db",
+        )
+
     @testing.combinations((35.8), (True,), (None,), argnames="value")
     def test_only_str_drivername_no_none(self, value):
         assert_raises_message(
