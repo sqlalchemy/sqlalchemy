@@ -1,0 +1,10 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13889
+    :versions: 2.1.11
+
+    Fixed issue where query values containing nested sequences were accepted
+    when constructing or updating a :class:`_engine.URL`, only to fail later
+    when the URL was rendered.  Such values now raise :class:`TypeError`
+    immediately, since query values must be strings or flat sequences of
+    strings.

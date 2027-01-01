@@ -268,7 +268,12 @@ class URL(NamedTuple):
             if isinstance(val, str):
                 return val
             elif isinstance(val, collections_abc.Sequence):
-                return tuple(_assert_value(elem) for elem in val)
+                if not all(isinstance(elem, str) for elem in val):
+                    raise TypeError(
+                        "Query dictionary values must be strings or "
+                        "sequences of strings"
+                    )
+                return tuple(val)
             else:
                 raise TypeError(
                     "Query dictionary values must be strings or "
@@ -357,7 +362,7 @@ class URL(NamedTuple):
             if name in kw:
                 self._assert_none_str(kw[name], name)
         if "port" in kw:
-            self._assert_port(kw["port"])
+            kw["port"] = self._assert_port(kw["port"])
         if "query" in kw:
             kw["query"] = self._str_dict(kw["query"])
 

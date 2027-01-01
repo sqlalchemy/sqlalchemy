@@ -1,0 +1,9 @@
+.. change::
+    :tags: bug, engine
+    :tickets: 13910
+    :versions: 2.1.11
+
+    Fixed issue where :meth:`_engine.URL.set` did not retain the integer
+    conversion of a string port.  Setting a port such as ``"5432"`` stored
+    the value as a string and produced a URL that did not compare equal to
+    one constructed with the same integer port.
