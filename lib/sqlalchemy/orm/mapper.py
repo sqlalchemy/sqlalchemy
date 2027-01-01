@@ -4099,11 +4099,11 @@ class Mapper(
 
     @HasMemoized.memoized_attribute
     def _sorted_tables(self):
-        table_to_mapper: Dict[TableClause, Mapper[Any]] = {}
+        table_to_mapper: Dict[Table, Mapper[Any]] = {}
 
         for mapper in self.base_mapper.self_and_descendants:
             for t in mapper.tables:
-                table_to_mapper.setdefault(t, mapper)
+                table_to_mapper.setdefault(cast(Table, t), mapper)
 
         extra_dependencies = []
         for table, mapper in table_to_mapper.items():
@@ -4138,7 +4138,7 @@ class Mapper(
             return False
 
         sorted_ = sql_util.sort_tables(
-            table_to_mapper,
+            list(table_to_mapper),
             skip_fn=skip,
             extra_dependencies=extra_dependencies,
         )

@@ -57,7 +57,9 @@ class MockConnection:
     ) -> None:
         kwargs["checkfirst"] = False
         visitorcallable(
-            dialect=self.dialect, connection=self, **kwargs
+            dialect=self.dialect,
+            connection=self,  # type: ignore[arg-type]
+            **kwargs,
         ).traverse_single(element)
 
     def execute(
