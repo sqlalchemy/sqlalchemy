@@ -434,6 +434,14 @@ class URLTest(fixtures.TestBase):
         u1 = url.URL.create("somedriver", port="5432")
         eq_(u1.port, 5432)
 
+    def test_numeric_string_port_set(self):
+        u1 = url.URL.create("somedriver")
+        u2 = u1.set(port="5432")
+
+        is_(u1.port, None)
+        eq_(u2.port, 5432)
+        eq_(u2, url.URL.create("somedriver", port=5432))
+
     def test_invalid_port_url_string(self):
         assert_raises_message(
             exc.ArgumentError,
@@ -487,6 +495,37 @@ class URLTest(fixtures.TestBase):
             url.URL.create,
             "somedriver",
             query={"foo": 35.8},
+        )
+
+    def test_nested_query_value_constructor(self):
+        assert_raises_message(
+            TypeError,
+            "Query dictionary values must be strings or sequences of strings",
+            url.URL.create,
+            "somedriver",
+            query={"foo": [["bar"]]},
+        )
+
+    def test_nested_query_value_update(self):
+        u1 = url.make_url("drivername://")
+        message = (
+            "Query dictionary values must be strings or sequences of strings"
+        )
+
+        assert_raises_message(
+            TypeError, message, u1.set, query={"foo": [["bar"]]}
+        )
+        assert_raises_message(
+            TypeError,
+            message,
+            u1.update_query_dict,
+            {"foo": [("bar",)]},
+        )
+        assert_raises_message(
+            TypeError,
+            message,
+            u1.update_query_pairs,
+            [("foo", [["bar"]])],
         )
 
     def test_only_str_query_key_update(self):
