@@ -696,6 +696,16 @@ options provide access to "server side cursors" on a per-:class:`_engine.Connect
 or per-statement basis.    Similar options exist when using an ORM
 :class:`_orm.Session` as well.
 
+.. note:: Options set using :meth:`_engine.Connection.execution_options`
+   remain in effect for every subsequent statement on that
+   :class:`_engine.Connection`, including INSERT, UPDATE and DELETE
+   statements.  As noted above, DML statements generally can't be run with
+   a server side cursor, so when the same :class:`_engine.Connection` is
+   used both to stream a SELECT and to write rows, set
+   :paramref:`_engine.Connection.execution_options.stream_results` or
+   :paramref:`_engine.Connection.execution_options.yield_per` on the SELECT
+   statement using :meth:`.Executable.execution_options` instead.
+
 
 Streaming with a fixed buffer via yield_per
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
