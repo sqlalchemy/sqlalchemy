@@ -543,6 +543,15 @@ class URLTest(fixtures.TestBase):
             query={"foo": 35.8},
         )
 
+    def test_nested_sequence_query_value_constructor(self):
+        assert_raises_message(
+            TypeError,
+            "Query dictionary values must be strings or sequences of strings",
+            url.URL.create,
+            "somedriver",
+            query={"foo": [["bar"]]},
+        )
+
     def test_only_str_query_key_update(self):
         assert_raises_message(
             TypeError,
