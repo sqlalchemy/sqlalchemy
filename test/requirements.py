@@ -759,6 +759,18 @@ class DefaultRequirements(SuiteRequirements):
         return only_on(["postgresql", "oracle"])
 
     @property
+    def mysql_functional_indexes(self):
+        """MySQL 8.0.13 and above supports functional key parts in
+        indexes; MariaDB does not."""
+
+        return only_if(
+            lambda config: against(config, "mysql")
+            and not config.db.dialect._is_mariadb
+            and config.db.dialect.server_version_info >= (8, 0, 13),
+            "MySQL 8.0.13 or above required for functional indexes",
+        )
+
+    @property
     def reflect_indexes_with_ascdesc_as_expression(self):
         return only_on(["oracle"])
 

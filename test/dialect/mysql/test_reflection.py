@@ -10,6 +10,7 @@ from sqlalchemy import exc
 from sqlalchemy import Float
 from sqlalchemy import ForeignKey
 from sqlalchemy import ForeignKeyConstraint
+from sqlalchemy import func
 from sqlalchemy import Index
 from sqlalchemy import inspect
 from sqlalchemy import Integer
@@ -1109,6 +1110,50 @@ class ReflectionTest(fixtures.TestBase, AssertsCompiledSQL):
             [{"name": "foo_idx", "column_names": ["x"], "unique": False}],
         )
 
+    @testing.requires.mysql_functional_indexes
+    def test_reflect_functional_index(self, metadata, connection):
+        """test #13886"""
+        t1 = Table(
+            "users",
+            metadata,
+            Column("id", Integer, primary_key=True),
+            Column("tenant_id", Integer),
+            Column("email", String(100)),
+            mysql_engine="InnoDB",
+        )
+        Index("users_email_lower", func.lower(t1.c.email), unique=True)
+        Index(
+            "users_tenant_email",
+            t1.c.tenant_id,
+            func.lower(t1.c.email),
+            unique=True,
+        )
+        metadata.create_all(connection)
+
+        expected = [
+            {
+                "name": "users_email_lower",
+                "column_names": [None],
+                "expressions": ["(lower(`email`))"],
+                "unique": True,
+            },
+            {
+                "name": "users_tenant_email",
+                "column_names": ["tenant_id", None],
+                "expressions": ["tenant_id", "(lower(`email`))"],
+                "unique": True,
+            },
+        ]
+        eq_(inspect(connection).get_indexes("users"), expected)
+        eq_(inspect(connection).get_unique_constraints("users"), [])
+
+        # the reflected indexes can be created again
+        m2 = MetaData()
+        t2 = Table("users", m2, autoload_with=connection)
+        t1.drop(connection)
+        t2.create(connection)
+        eq_(inspect(connection).get_indexes("users"), expected)
+
     def _bug_88718_96365_casing_0(self):
         fkeys_casing_0 = [
             {
@@ -1548,6 +1593,114 @@ class RawReflectionTest(fixtures.TestBase):
 
         m = regex.match("  KEY `foo_idx` (`x` DESC, `y` ASC)")
         eq_(m.group("columns"), "`x` DESC, `y` ASC")
+
+    @testing.combinations(
+        (
+            "  UNIQUE KEY `ix` ((lower(`email`)))",
+            "(lower(`email`))",
+            [(None, None, "", "(lower(`email`))")],
+        ),
+        (
+            "  UNIQUE KEY `ix` (`tenant_id`,(lower(`email`)))",
+            "`tenant_id`,(lower(`email`))",
+            [
+                ("tenant_id", None, "", None),
+                (None, None, "", "(lower(`email`))"),
+            ],
+        ),
+        (
+            "  KEY `ix` ((lower(`x`)) DESC,`z`(10),(upper(`y`)))",
+            "(lower(`x`)) DESC,`z`(10),(upper(`y`))",
+            [
+                (None, None, "DESC", "(lower(`x`))"),
+                ("z", 10, "", None),
+                (None, None, "", "(upper(`y`))"),
+            ],
+        ),
+        (
+            "  KEY `ix` ((concat(`a`,_utf8mb4',)',`b`)))",
+            "(concat(`a`,_utf8mb4',)',`b`))",
+            [(None, None, "", "(concat(`a`,_utf8mb4',)',`b`))")],
+        ),
+        (
+            "  KEY `ix` ((coalesce(`a`,_utf8mb4'it\\'s, (x)')))",
+            "(coalesce(`a`,_utf8mb4'it\\'s, (x)'))",
+            [(None, None, "", "(coalesce(`a`,_utf8mb4'it\\'s, (x)'))")],
+        ),
+        (
+            "  KEY `ix` ((`a` + `b`),`c,d`)",
+            "(`a` + `b`),`c,d`",
+            [(None, None, "", "(`a` + `b`)"), ("c,d", None, "", None)],
+        ),
+        argnames="line,columns,expected",
+    )
+    def test_key_reflection_functional(self, line, columns, expected):
+        """test #13886"""
+        m = self.parser._re_key.match(line)
+        eq_(m.group("columns"), columns)
+        eq_(self.parser._parse_keyexprs(m.group("columns")), expected)
+
+    def test_get_indexes_functional(self):
+        """test #13886"""
+        state = self.parser.parse(
+            "CREATE TABLE `users` (\n"
+            "  `id` int NOT NULL,\n"
+            "  `tenant_id` int DEFAULT NULL,\n"
+            "  `email` varchar(100) DEFAULT NULL,\n"
+            "  PRIMARY KEY (`id`),\n"
+            "  UNIQUE KEY `users_email_lower` ((lower(`email`))),\n"
+            "  UNIQUE KEY `users_tenant_email` "
+            "(`tenant_id`,(lower(`email`))),\n"
+            "  UNIQUE KEY `users_tenant` (`tenant_id`),\n"
+            "  KEY `users_email` (`email`(20))\n"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "utf8mb4",
+        )
+        dialect = mysql.dialect()
+        with mock.patch.object(
+            dialect, "_parsed_state_or_create", return_value=state
+        ):
+            indexes = dialect.get_indexes(None, "users")
+            unique_constraints = dialect.get_unique_constraints(None, "users")
+
+        eq_(
+            indexes,
+            [
+                {
+                    "name": "users_email",
+                    "column_names": ["email"],
+                    "unique": False,
+                    "dialect_options": {"mysql_length": {"email": 20}},
+                },
+                {
+                    "name": "users_email_lower",
+                    "column_names": [None],
+                    "unique": True,
+                    "expressions": ["(lower(`email`))"],
+                },
+                {
+                    "name": "users_tenant",
+                    "column_names": ["tenant_id"],
+                    "unique": True,
+                },
+                {
+                    "name": "users_tenant_email",
+                    "column_names": ["tenant_id", None],
+                    "unique": True,
+                    "expressions": ["tenant_id", "(lower(`email`))"],
+                },
+            ],
+        )
+        eq_(
+            unique_constraints,
+            [
+                {
+                    "name": "users_tenant",
+                    "column_names": ["tenant_id"],
+                    "duplicates_index": "users_tenant",
+                }
+            ],
+        )
 
     def test_fk_reflection(self):
         regex = self.parser._re_fk_constraint
